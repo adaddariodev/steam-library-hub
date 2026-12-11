@@ -20,11 +20,11 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0   # full history and tags, to check whether this version was released already
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
 
@@ -40,8 +40,8 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag"         >> $env:GITHUB_OUTPUT
           "release=$(-not $exists)".ToLower() >> $env:GITHUB_OUTPUT
-          if ($exists) { Write-Host "$tag already released: build and test only." }
-          else         { Write-Host "New version $version: will be released as $tag." }
+          if ($exists) { Write-Host "${tag} already released: build and test only." }
+          else         { Write-Host "New version ${version}: will be released as ${tag}." }
 
       - name: Test
         run: dotnet run --project tests/HeroicSteamSync.Tests -c Release
