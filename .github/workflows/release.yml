@@ -1,8 +1,9 @@
 name: Build and release
 
 # Every push to main is built and tested. A GitHub Release with HeroicSteamSync.exe is created
-# only when <Version> in src/HeroicSteamSync/HeroicSteamSync.csproj is new (no tag v<Version> yet).
-# To publish a new version: bump <Version>, push to main.
+# only when <Version> in src/HeroicSteamSync/HeroicSteamSync.csproj is new (no tag v<Version> yet),
+# and then only the 2 newest releases are kept. Builds are not stored as Actions artifacts, so they
+# never use the account's Actions storage quota. To publish a new version: bump <Version>, push to main.
 
 on:
   push:
@@ -56,16 +57,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "exe failed to start" }
           Get-Item publish/HeroicSteamSync.exe | Select-Object Name, Length
 
-      # Handy for builds that aren't released. Optional: the account's Actions storage quota is shared
-      # across all private repos, and a full quota must not block the release below.
-      - name: Upload build
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          retention-days: 7
-          name: HeroicSteamSync-${{ steps.version.outputs.version }}-${{ github.sha }}
-          path: publish/HeroicSteamSync.exe
-
       - name: Create release
         if: steps.version.outputs.release == 'true'
         env:
@@ -78,3 +69,20 @@ jobs:
             --target "${{ github.sha }}" `
             --title "HeroicSteamSync ${{ steps.version.outputs.version }}" `
             --generate-notes
+
+      # Keep only the 2 newest releases (the one just created and the one before it).
+      # Older releases are deleted together with their tags.
+      - name: Delete old releases
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $releases = gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json  # at most 100; only 2 are ever kept
+          $old = $releases | Sort-Object { [datetime]$_.created_at } -Descending | Select-Object -Skip 2
+          foreach ($r in $old) {
+            Write-Host "Deleting old release $($r.tag_name) ($($r.created_at))"
+            gh release delete $r.tag_name --cleanup-tag --yes
+            if ($LASTEXITCODE -ne 0) { throw "Could not delete release $($r.tag_name)" }
+          }
+          if (-not $old) { Write-Host "2 or fewer releases: nothing to delete." }
