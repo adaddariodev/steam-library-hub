@@ -38,8 +38,9 @@ Tests: `dotnet run --project tests\HeroicSteamSync.Tests`
 
 `.github/workflows/release.yml` builds and tests every push to `main` on Windows. When `<Version>` in
 `src/HeroicSteamSync/HeroicSteamSync.csproj` has no `v<Version>` tag yet, it also creates a GitHub Release with
-`HeroicSteamSync-<Version>-win-x64.exe` and auto-generated notes. To release: bump `<Version>` and push to `main`.
-Every build's exe is also kept as a workflow artifact.
+`HeroicSteamSync-<Version>-win-x64.exe` and auto-generated notes, then deletes all but the 2 newest releases (with
+their tags). To release: bump `<Version>` and push to `main`. Builds are not kept as Actions artifacts, so they
+don't use the account's Actions storage.
 
 ## Use
 
