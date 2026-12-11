@@ -115,7 +115,7 @@ public sealed class Collections
             ["strMethodId"] = "union-collections",
         };
         var pair = new JsonArray(JsonValue.Create(fullKey), entry);
-        if (index >= 0) _all[index] = pair; else _all.Add(pair);
+        if (index >= 0) _all[index] = pair; else _all.Add((JsonNode)pair); // non-generic Add: trim-safe
         Changed = true;
     }
 
