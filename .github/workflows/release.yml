@@ -56,9 +56,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "exe failed to start" }
           Get-Item publish/HeroicSteamSync.exe | Select-Object Name, Length
 
+      # Handy for builds that aren't released. Optional: the account's Actions storage quota is shared
+      # across all private repos, and a full quota must not block the release below.
       - name: Upload build
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: HeroicSteamSync-${{ steps.version.outputs.version }}-${{ github.sha }}
           path: publish/HeroicSteamSync.exe
 
