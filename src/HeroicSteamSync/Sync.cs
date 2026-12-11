@@ -13,8 +13,14 @@ public sealed class SyncOptions
     public bool Artwork { get; init; } = true;
     /// <summary>Base name of our collections: "&lt;name&gt;", "&lt;name&gt; - Installed", "&lt;name&gt; - Not installed". Null = none.</summary>
     public string? CollectionName { get; init; } = "Epic Games";
-    /// <summary>A collection of the user's (e.g. a dynamic "Installed" one) to keep uninstalled Epic games out of.</summary>
-    public string? HideUninstalledIn { get; init; }
+    /// <summary>
+    /// On by default: keep not-installed Epic games out of the user's dynamic collections named "Installed"
+    /// (and put them back once installed).
+    /// </summary>
+    public bool HideUninstalledInInstalled { get; init; } = true;
+    /// <summary>More collections of the user's to keep not-installed Epic games out of.</summary>
+    public IReadOnlyList<string> HideUninstalledIn { get; init; } = Array.Empty<string>();
+    public const string InstalledCollectionName = "Installed";
     public string BackupRoot { get; init; } = DefaultBackupRoot();
     /// <summary>What shortcuts point at; null = Heroic's own format.</summary>
     public ShortcutTarget? Target { get; init; }
@@ -133,7 +139,8 @@ public static class Sync
 
         // ---- collections (in memory)
         Collections? collections = null;
-        if ((o.CollectionName is not null || o.HideUninstalledIn is not null) && File.Exists(user.CollectionsPath))
+        bool anyHide = o.HideUninstalledInInstalled || o.HideUninstalledIn.Count > 0;
+        if ((o.CollectionName is not null || anyHide) && File.Exists(user.CollectionsPath))
         {
             collections = Collections.Parse(File.ReadAllText(user.CollectionsPath), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             if (collections is null) Console.Error.WriteLine("Steam's collections file has an unexpected format; collections are left alone.");
@@ -146,8 +153,18 @@ public static class Sync
                 collections.SetOwnCollection($"{name} - Installed", installedIds);
                 collections.SetOwnCollection($"{name} - Not installed", notInstalledIds);
             }
-            if (o.HideUninstalledIn is { } hideIn && !collections.SetExclusions(hideIn, notInstalledIds, allIds))
-                Console.Error.WriteLine($"No collection named \"{hideIn}\" found; existing ones: {string.Join(", ", collections.Names())}");
+            if (o.HideUninstalledInInstalled)
+            {
+                int n = collections.SetExclusions(SyncOptions.InstalledCollectionName, notInstalledIds, allIds, dynamicOnly: true);
+                if (n > 0)
+                    Console.WriteLine($"\"{SyncOptions.InstalledCollectionName}\": {notInstalledIds.Count} not-installed Epic games kept out, {installedIds.Count} installed ones in.");
+                else
+                    Console.WriteLine($"No dynamic collection named \"{SyncOptions.InstalledCollectionName}\" in Steam. Create one (Steam: Collections > New dynamic collection, " +
+                                      "filter Installed) and sync again to keep not-installed Epic games out of it.");
+            }
+            foreach (var hideIn in o.HideUninstalledIn)
+                if (collections.SetExclusions(hideIn, notInstalledIds, allIds) == 0)
+                    Console.Error.WriteLine($"No collection named \"{hideIn}\" found; existing ones: {string.Join(", ", collections.Names())}");
         }
         bool collectionChange = collections?.Changed == true;
 

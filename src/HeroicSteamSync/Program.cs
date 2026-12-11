@@ -3,7 +3,7 @@ using HeroicSteamSync.Heroic;
 using HeroicSteamSync.Steam;
 
 const string Usage = """
-HeroicSteamSync 0.2 - every game in your Epic library (via Heroic) in Steam, installed or not.
+HeroicSteamSync 0.3 - every game in your Epic library (via Heroic) in Steam, installed or not.
 
 Usage:
   HeroicSteamSync [sync] [options]   Add your Epic games to Steam / update them (default command)
@@ -13,8 +13,9 @@ Usage:
 Sync options:
   --dry-run                     Show what would change; write nothing
   --restart-steam               If Steam is open, close it, sync, and start it again
-  --hide-uninstalled-in <name>  Keep not-installed Epic games out of one of your Steam collections,
-                                e.g. your dynamic "Installed" collection
+  --hide-uninstalled-in <name>  Also keep not-installed Epic games out of this collection of yours
+                                (can be repeated). Your dynamic "Installed" collection is always handled.
+  --keep-uninstalled-in-installed  Don't touch your "Installed" collection
   --collection <name>           Base name of the collections (default "Epic Games": also
                                 "Epic Games - Installed" and "Epic Games - Not installed")
   --no-collection               Don't create or update those collections
@@ -57,7 +58,9 @@ try
     bool noCollection = Flag("--no-collection");
     bool directHeroic = Flag("--direct-heroic");
     string? collection = Value("--collection");
-    string? hideIn = Value("--hide-uninstalled-in");
+    bool keepInInstalled = Flag("--keep-uninstalled-in-installed");
+    var hideIn = new List<string>();
+    for (string? h; (h = Value("--hide-uninstalled-in")) is not null;) hideIn.Add(h);
     string? user = Value("--user");
     string? steamPath = Value("--steam-path");
     string? heroicExe = Value("--heroic-exe");
@@ -101,7 +104,8 @@ try
         Prune = prune,
         Artwork = !noArt,
         CollectionName = noCollection ? null : (collection ?? "Epic Games"),
-        HideUninstalledIn = hideIn,
+        HideUninstalledInInstalled = !keepInInstalled,
+        HideUninstalledIn = hideIn.Where(h => !h.Equals(SyncOptions.InstalledCollectionName, StringComparison.OrdinalIgnoreCase) || keepInInstalled).ToList(),
         Target = target,
     };
     return await Sync.RunAsync(heroic, steam, steamUser, options);

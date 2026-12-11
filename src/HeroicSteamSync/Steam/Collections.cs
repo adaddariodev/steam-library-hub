@@ -65,35 +65,49 @@ public sealed class Collections
     }
 
     /// <summary>
-    /// For one of the user's own collections (found by its name, e.g. a dynamic "Installed" collection),
-    /// keep the games in <paramref name="exclude"/> in its "removed" list and take the other
-    /// <paramref name="managed"/> games out of it. Ids we don't manage are never touched.
-    /// Returns false when no such collection exists.
+    /// For the user's own collections called <paramref name="collectionName"/> (case-insensitive; with
+    /// <paramref name="dynamicOnly"/>, only dynamic ones, i.e. collections with a filter such as "installed"):
+    /// keep the games in <paramref name="exclude"/> in the collection's "removed" list - Steam's own
+    /// "remove from this collection" - and take the other <paramref name="managed"/> games out of it, so they
+    /// show up again. Ids we don't manage are never touched. Returns how many collections matched.
     /// </summary>
-    public bool SetExclusions(string collectionName, IEnumerable<uint> exclude, IEnumerable<uint> managed)
+    public int SetExclusions(string collectionName, IEnumerable<uint> exclude, IEnumerable<uint> managed, bool dynamicOnly = false)
     {
+        var excludeSet = exclude.ToHashSet();
+        var managedSet = managed.ToHashSet();
+        int matched = 0;
         for (int i = 0; i < _all.Count; i++)
         {
             if (_all[i] is not JsonArray pair || pair.Count != 2) continue;
             string? key = (string?)pair[0];
             if (key is null || !key.StartsWith("user-collections.") || key.StartsWith($"user-collections.{KeyTag}-")) continue;
-            if (ReadValue(i) is not { } value || (string?)value["name"] != collectionName) continue;
+            if (ReadValue(i) is not { } value) continue;
+            if (!string.Equals((string?)value["name"], collectionName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (dynamicOnly && value["filterSpec"] is null) continue;
+            matched++;
 
-            var excludeSet = exclude.ToHashSet();
-            var managedSet = managed.ToHashSet();
             var removedNow = ListOf(value["removed"]);
             var newRemoved = removedNow.Where(x => !managedSet.Contains(x) || excludeSet.Contains(x)).ToList();
             foreach (var x in excludeSet) if (!newRemoved.Contains(x)) newRemoved.Add(x);
             var addedNow = ListOf(value["added"]);
             var newAdded = addedNow.Where(x => !excludeSet.Contains(x)).ToList();
 
-            if (newRemoved.SequenceEqual(removedNow) && newAdded.SequenceEqual(addedNow)) return true;
+            if (newRemoved.SequenceEqual(removedNow) && newAdded.SequenceEqual(addedNow)) continue;
             value["removed"] = new JsonArray(newRemoved.Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
             value["added"] = new JsonArray(newAdded.Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
-            Put(i, key, value);
-            return true;
+            UpdateValue(i, value);
         }
-        return false;
+        return matched;
+    }
+
+    /// <summary>Rewrites an existing entry of the user's: only value, timestamp and version change; its other fields stay.</summary>
+    private void UpdateValue(int index, JsonObject value)
+    {
+        var entry = (JsonObject)((JsonArray)_all[index]!)[1]!;
+        entry["timestamp"] = _now;
+        entry["value"] = value.ToJsonString(Json);
+        entry["version"] = _now.ToString();
+        Changed = true;
     }
 
     /// <summary>Names of the user's live (not deleted) collections, for messages.</summary>
