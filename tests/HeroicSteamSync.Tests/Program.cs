@@ -1,0 +1,368 @@
+using System.Text;
+using System.Text.Json;
+using HeroicSteamSync;
+using HeroicSteamSync.Heroic;
+using HeroicSteamSync.Steam;
+using HeroicSteamSync.Vdf;
+
+// Minimal test runner: no NuGet packages needed.
+var tests = new List<(string Name, Func<Task> Body)>();
+void Test(string name, Action body) => tests.Add((name, () => { body(); return Task.CompletedTask; }));
+void TestAsync(string name, Func<Task> body) => tests.Add((name, body));
+void Eq<T>(T expected, T actual, string what = "")
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new Exception($"{what} expected <{expected}> but got <{actual}>");
+}
+void True(bool cond, string what) { if (!cond) throw new Exception(what); }
+
+string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
+const string HeroicExe = @"C:\Users\me\AppData\Local\Programs\heroic\Heroic.exe";
+var heroicTarget = new ShortcutTarget($"\"{HeroicExe}\"", "\"dir\"", "--no-gui ");
+var selfTarget = new ShortcutTarget("\"C:\\Tools\\HeroicSteamSync\\HeroicSteamSync.exe\"", "\"C:\\Tools\\HeroicSteamSync\"", "play ");
+
+string HeroicLibraryJson(params (string app, string title, bool installed, bool dlc, string? thirdParty)[] games)
+{
+    var list = games.Select(g => new Dictionary<string, object?>
+    {
+        ["app_name"] = g.app, ["title"] = g.title, ["is_installed"] = g.installed, ["runner"] = "legendary",
+        ["install"] = new Dictionary<string, object?> { ["is_dlc"] = g.dlc },
+        ["thirdPartyManagedApp"] = g.thirdParty,
+        ["art_square"] = $"https://cdn1.epicgames.com/{g.app}/tall.jpg",
+        ["art_cover"] = $"https://cdn1.epicgames.com/{g.app}/wide.jpg",
+        ["art_logo"] = null,
+    });
+    return JsonSerializer.Serialize(new Dictionary<string, object> { ["library"] = list, ["__timestamp.library"] = "2026-12-10T00:00:00Z" });
+}
+
+// ---------- CRC / ids ----------
+Test("CRC-32 check value", () => Eq(0xCBF43926u, Crc32.Compute(Encoding.ASCII.GetBytes("123456789"))));
+
+Test("Short id matches zlib reference (Heroic/BoilR formula)", () =>
+{
+    // python: zlib.crc32(('"C:\\...\\Heroic.exe"' + 'Fall Guys').encode()) | 0x80000000
+    Eq(3847710549u, ShortcutIds.ShortId($"\"{HeroicExe}\"", "Fall Guys"));
+});
+
+Test("Signed vdf appid round-trips to the unsigned grid id", () =>
+{
+    uint id = ShortcutIds.ShortId("\"x.exe\"", "Game");
+    Eq(id, ShortcutIds.FromVdf(ShortcutIds.VdfAppId("\"x.exe\"", "Game")));
+    True(ShortcutIds.VdfAppId("\"x.exe\"", "Game") < 0, "stored appid should be negative (high bit set)");
+});
+
+// ---------- Binary VDF against the user's real file ----------
+Test("Real shortcuts.vdf: parse + serialize is byte-identical", () =>
+{
+    var bytes = File.ReadAllBytes(Fixture("user_shortcuts.vdf"));
+    var file = BinaryVdf.Parse(bytes);
+    True(BinaryVdf.Serialize(file).AsSpan().SequenceEqual(bytes), "round-trip differs");
+});
+
+Test("Real shortcuts.vdf: existing entry is read correctly", () =>
+{
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    Eq(1, sf.Entries.Count, "entries");
+    var e = sf.Entries[0];
+    Eq("Assassins Creed: Valhalla", e.GetString("AppName"));
+    True(e.GetString("Exe").EndsWith("ACValhalla.exe\""), "exe");
+    // Its grid image on disk is 3593710184p.png, so the stored appid must map to that id.
+    Eq(3593710184u, ShortcutsFile.ShortIdOf(e), "grid id");
+});
+
+Test("Adding an entry keeps the existing one byte-for-byte", () =>
+{
+    var original = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var before = EntryBytes(original.Entries[0]);
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    sf.Add(ShortcutsFile.NewEntry("Fall Guys", $"\"{HeroicExe}\"", "\"dir\"", HeroicInstall.LaunchOptionsFor("0a2d9f6403244d12969e11da6713137b"), "", 0));
+    var reparsed = ShortcutsFile.Load(WriteTemp(sf.Serialize()));
+    Eq(2, reparsed.Entries.Count);
+    Eq("0", reparsed.Entries[0].Key); Eq("1", reparsed.Entries[1].Key);
+    True(EntryBytes(reparsed.Entries[0]).AsSpan().SequenceEqual(before), "existing entry changed");
+    var added = reparsed.Entries[1];
+    Eq("Fall Guys", added.GetString("AppName"));
+    Eq(3847710549u, ShortcutsFile.ShortIdOf(added));
+    Eq("--no-gui \"heroic://launch?appName=0a2d9f6403244d12969e11da6713137b&runner=legendary\"", added.GetString("LaunchOptions"));
+});
+
+Test("Garbage input is refused, not half-parsed", () =>
+{
+    bool threw = false;
+    try { BinaryVdf.Parse(new byte[] { 0x00, (byte)'s', 0x00, 0x05, (byte)'k', 0x00 }); } catch (InvalidDataException) { threw = true; }
+    True(threw, "expected InvalidDataException");
+});
+
+// ---------- Heroic library ----------
+Test("Heroic library cache is parsed; http-only image urls kept", () =>
+{
+    var json = HeroicLibraryJson(("a", "Game A", true, false, null), ("b", "DLC B", false, true, null));
+    var lib = HeroicInstall.ParseLibrary(json);
+    Eq(2, lib.Count);
+    True(lib[0].IsInstalled && !lib[0].IsDlc, "A flags");
+    True(lib[1].IsDlc, "B is DLC");
+    Eq("https://cdn1.epicgames.com/a/tall.jpg", lib[0].ArtSquare);
+    Eq(null, lib[0].ArtLogo);
+});
+
+Test("Heroic shortcut detection matches Heroic's own rule", () =>
+{
+    var lo = HeroicInstall.LaunchOptionsFor("Sugar");
+    True(HeroicInstall.IsHeroicShortcutFor(lo, "Sugar"), "own format");
+    True(!HeroicInstall.IsHeroicShortcutFor(lo, "Suga"), "prefix must not match");
+    True(HeroicInstall.IsHeroicShortcutFor("--no-gui \"heroic://launch/legendary/Sugar\"", "Sugar"), "old format");
+    Eq("Sugar", HeroicInstall.AppNameFromHeroicShortcut(lo));
+});
+
+// ---------- Planning ----------
+Test("Plan: adds owned + uninstalled games, skips DLC, third-party and existing", () =>
+{
+    var lib = HeroicInstall.ParseLibrary(HeroicLibraryJson(
+        ("fallguys", "Fall Guys", false, false, null),
+        ("hades", "Hades", true, false, null),
+        ("dlc1", "Hades Soundtrack", false, true, null),
+        ("anno", "Anno 1800", false, false, "ubisoftconnect"),
+        ("control", "Control", true, false, null)));
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    sf.Add(ShortcutsFile.NewEntry("Hades", "\"other.exe\"", "\"d\"", HeroicInstall.LaunchOptionsFor("hades"), "", 0));
+    sf.Add(ShortcutsFile.NewEntry("Control (EGS)", "\"com.epicgames.launcher://apps/ns%3Aid%3Acontrol?action=launch&silent=true\"", "\"d\"", "", "", 0));
+    var plan = Sync.Plan(lib, sf, new SyncOptions(), heroicTarget);
+    Eq("Fall Guys", string.Join(",", plan.ToAdd.Select(g => g.Title)));
+    Eq(1, plan.Existing.Count, "existing heroic");
+    Eq(2, plan.Skipped.Count, "skipped (anno third-party, control via EGS)");
+    var withThird = Sync.Plan(lib, sf, new SyncOptions { IncludeThirdParty = true }, heroicTarget);
+    Eq("Anno 1800,Fall Guys", string.Join(",", withThird.ToAdd.Select(g => g.Title)));
+});
+
+Test("Plan: prune removes only Heroic Epic shortcuts not in the library", () =>
+{
+    var lib = HeroicInstall.ParseLibrary(HeroicLibraryJson(("hades", "Hades", true, false, null)));
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    sf.Add(ShortcutsFile.NewEntry("Gone", "\"h.exe\"", "\"d\"", HeroicInstall.LaunchOptionsFor("gone"), "", 0));
+    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), heroicTarget).ToRemove.Count, "no prune by default");
+    var plan = Sync.Plan(lib, sf, new SyncOptions { Prune = true }, heroicTarget);
+    Eq("Gone", string.Join(",", plan.ToRemove.Select(e => e.GetString("AppName"))));
+});
+
+// ---------- Collections against the user's real files ----------
+string CollectionValue(string json, string name)
+{
+    using var d = JsonDocument.Parse(json);
+    foreach (var item in d.RootElement.EnumerateArray())
+    {
+        var e = item[1];
+        if (!e.TryGetProperty("value", out var v)) continue;
+        var root = JsonDocument.Parse(v.GetString()!).RootElement;
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("name", out var n) && n.GetString() == name)
+            return v.GetString()!;
+    }
+    return "";
+}
+JsonElement CollectionEntry(string json, string fullKey)
+{
+    var d = JsonDocument.Parse(json);
+    foreach (var item in d.RootElement.EnumerateArray()) if (item[0].GetString() == fullKey) return item[1].Clone();
+    throw new Exception($"{fullKey} not found");
+}
+
+Test("Collections: adds ours with a version, leaves every other entry untouched, replaces on re-run", () =>
+{
+    var original = File.ReadAllText(Fixture("user_collections.json"));
+    var c1 = Collections.Parse(original, 1800000000)!;
+    c1.SetOwnCollection("Epic Games", new uint[] { 3847710549u });
+    var once = c1.ToJson();
+    var c2 = Collections.Parse(once, 1800000001)!;
+    c2.SetOwnCollection("Epic Games", new uint[] { 3847710549u, 3000000001u });
+    var twice = c2.ToJson();
+    using var a = JsonDocument.Parse(original);
+    using var c = JsonDocument.Parse(twice);
+    Eq(a.RootElement.GetArrayLength() + 1, c.RootElement.GetArrayLength(), "exactly one entry added");
+    for (int i = 0; i < a.RootElement.GetArrayLength(); i++)
+        Eq(a.RootElement[i].GetRawText(), c.RootElement[i].GetRawText(), $"entry {i}");
+    var entry = CollectionEntry(twice, "user-collections.heroicsync-RXBpYyBHYW1lcw");
+    Eq("1800000001", entry.GetProperty("version").GetString(), "version = timestamp, like Steam ROM Manager");
+    var value = JsonDocument.Parse(entry.GetProperty("value").GetString()!).RootElement;
+    Eq(2, value.GetProperty("added").GetArrayLength());
+});
+
+Test("Collections: unchanged content is not rewritten", () =>
+{
+    var c1 = Collections.Parse(File.ReadAllText(Fixture("user_collections.json")), 1)!;
+    c1.SetOwnCollection("Epic Games", new uint[] { 5u, 6u });
+    var c2 = Collections.Parse(c1.ToJson(), 2)!;
+    c2.SetOwnCollection("Epic Games", new uint[] { 6u, 5u });
+    True(!c2.Changed, "same games in another order must not count as a change");
+});
+
+Test("Collections: fixes the collection Steam emptied on the real library (in place, same position)", () =>
+{
+    var json = File.ReadAllText(Fixture("user_collections_synced.json"));
+    True(CollectionValue(json, "Epic Games").Contains("\"added\":[]"), "fixture: Steam emptied it");
+    var c = Collections.Parse(json, 1800000000)!;
+    c.SetOwnCollection("Epic Games", new uint[] { 3150747864u });
+    var updated = c.ToJson();
+    using var before = JsonDocument.Parse(json);
+    using var after = JsonDocument.Parse(updated);
+    Eq(before.RootElement.GetArrayLength(), after.RootElement.GetArrayLength(), "replaced in place, not duplicated");
+    True(CollectionValue(updated, "Epic Games").Contains("3150747864"), "game ids written");
+});
+
+Test("Collections: hide not-installed games from the user's dynamic \"Installed\" collection", () =>
+{
+    var json = File.ReadAllText(Fixture("user_collections_synced.json"));
+    var original = JsonDocument.Parse(CollectionValue(json, "Installed")).RootElement;
+    var originalRemoved = original.GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).ToList();
+    var filter = original.GetProperty("filterSpec").GetRawText();
+
+    var c = Collections.Parse(json, 1800000000)!;
+    // 3150747864 not installed, 2772242481 installed but currently excluded by us earlier
+    True(c.SetExclusions("Installed", new uint[] { 3150747864u }, new uint[] { 3150747864u, 2772242481u }), "found");
+    var v = JsonDocument.Parse(CollectionValue(c.ToJson(), "Installed")).RootElement;
+    var removed = v.GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).ToList();
+    True(removed.Contains(3150747864u), "uninstalled game excluded");
+    foreach (var id in originalRemoved) True(removed.Contains(id), $"user's own exclusion {id} kept");
+    Eq(filter, v.GetProperty("filterSpec").GetRawText(), "filter untouched");
+
+    // Once installed, it comes back out of the exclusions; the user's own stay.
+    var c2 = Collections.Parse(c.ToJson(), 1800000001)!;
+    c2.SetExclusions("Installed", Array.Empty<uint>(), new uint[] { 3150747864u, 2772242481u });
+    var removed2 = JsonDocument.Parse(CollectionValue(c2.ToJson(), "Installed")).RootElement
+        .GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).ToList();
+    True(!removed2.Contains(3150747864u), "installed game no longer excluded");
+    Eq(originalRemoved.Count, removed2.Count, "user's exclusions unchanged");
+    True(!c.SetExclusions("No such collection", new uint[] { 1u }, new uint[] { 1u }), "missing collection reported");
+});
+
+// ---------- Retargeting the user's real 163 Heroic shortcuts ----------
+Test("Real synced library: retargets all Heroic shortcuts to this tool, ids follow, Heroic still recognises them", () =>
+{
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts_synced.vdf"));
+    var heroicOnes = sf.Entries.Where(e => HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions")) is not null).ToList();
+    Eq(163, heroicOnes.Count, "fixture");
+    var lib = heroicOnes.Select(e => new EpicGame(HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!,
+        e.GetString("AppName"), false, false, null, null, null, null)).ToList();
+
+    var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    Eq(0, plan.ToAdd.Count, "nothing new");
+    Eq(163, plan.ToRetarget.Count, "all move to the tool");
+
+    var e0 = plan.ToRetarget[0];
+    var app = HeroicInstall.AppNameFromHeroicShortcut(e0.GetString("LaunchOptions"))!;
+    ShortcutsFile.Retarget(e0, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(app));
+    Eq(ShortcutIds.ShortId(selfTarget.Exe, e0.GetString("AppName")), ShortcutsFile.ShortIdOf(e0), "id from new exe");
+    True(HeroicInstall.IsHeroicShortcutFor(e0.GetString("LaunchOptions"), app), "Heroic's own duplicate check still matches");
+    Eq($"play \"heroic://launch?appName={app}&runner=legendary\"", e0.GetString("LaunchOptions"));
+
+    // The non-Heroic shortcut (Valhalla) is untouched.
+    var valhalla = sf.Entries.First(e => e.GetString("AppName") == "Assassins Creed: Valhalla");
+    Eq(3593710184u, ShortcutsFile.ShortIdOf(valhalla));
+    // After retargeting, planning again finds nothing to do.
+    foreach (var e in plan.ToRetarget.Skip(1))
+        ShortcutsFile.Retarget(e, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!));
+    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), selfTarget).ToRetarget.Count, "idempotent");
+    var reparsed = ShortcutsFile.Load(WriteTemp(sf.Serialize()));
+    Eq(164, reparsed.Entries.Count, "all entries survive a write");
+});
+
+Test("Grid images follow a changed id and never overwrite", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("grid-").FullName;
+    File.WriteAllText(Path.Combine(dir, "100p.jpg"), "p");
+    File.WriteAllText(Path.Combine(dir, "100_logo.png"), "l");
+    File.WriteAllText(Path.Combine(dir, "100_hero.jpg"), "old hero");
+    File.WriteAllText(Path.Combine(dir, "200_hero.png"), "user's hero");
+    Eq(1, Sync.MoveGridImages(dir, new[] { (100u, 200u) }));
+    True(File.Exists(Path.Combine(dir, "200p.jpg")) && File.Exists(Path.Combine(dir, "200_logo.png")), "moved");
+    Eq("user's hero", File.ReadAllText(Path.Combine(dir, "200_hero.png")), "existing image kept");
+});
+
+// ---------- End to end on a fake Steam + Heroic folder ----------
+TestAsync("End to end: writes shortcuts + collection, backs up, second run changes nothing", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var steamRoot = Path.Combine(root, "Steam");
+    var user = new SteamUser("12345678", Path.Combine(steamRoot, "userdata", "12345678"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("user_collections.json"), user.CollectionsPath);
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
+        ("fallguys", "Fall Guys", false, false, null), ("hades", "Hades", true, false, null)));
+    var exe = Path.Combine(root, "heroic-app", "Heroic.exe");
+    Directory.CreateDirectory(Path.GetDirectoryName(exe)!); File.WriteAllText(exe, "");
+
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    var steam = new SteamInstall(steamRoot);
+    Directory.CreateDirectory(heroic.LegendaryConfigDir);
+    File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
+    var opts = new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "backups"), HideUninstalledIn = "Installed" };
+
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts), "exit code");
+    var collFirst = File.ReadAllText(user.CollectionsPath);
+    var hadesId = ShortcutIds.ShortId($"\"{exe}\"", "Hades");
+    var fallId = ShortcutIds.ShortId($"\"{exe}\"", "Fall Guys");
+    True(CollectionValue(collFirst, "Epic Games - Installed").Contains(hadesId.ToString()), "Hades in Installed");
+    True(!CollectionValue(collFirst, "Epic Games - Installed").Contains(fallId.ToString()), "Fall Guys not in Installed");
+    True(CollectionValue(collFirst, "Epic Games - Not installed").Contains(fallId.ToString()), "Fall Guys in Not installed");
+    True(CollectionValue(collFirst, "Installed").Contains(fallId.ToString()), "Fall Guys excluded from the user's Installed");
+    var sf = ShortcutsFile.Load(user.ShortcutsPath);
+    Eq("Assassins Creed: Valhalla,Fall Guys,Hades", string.Join(",", sf.Entries.Select(e => e.GetString("AppName"))));
+    True(Directory.GetFiles(Path.Combine(root, "backups"), "shortcuts.vdf", SearchOption.AllDirectories).Length == 1, "backup made");
+    var afterFirst = File.ReadAllBytes(user.ShortcutsPath);
+    var collAfterFirst = File.ReadAllText(user.CollectionsPath);
+
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts), "second exit code");
+    True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(afterFirst), "second run must not change shortcuts");
+    var coll = File.ReadAllText(user.CollectionsPath);
+    Eq(collAfterFirst, coll, "second run must not rewrite the collection");
+    Eq(3, System.Text.RegularExpressions.Regex.Matches(coll, "\\[\"user-collections.heroicsync-").Count, "three own collections, no duplicates");
+});
+
+TestAsync("Dry run writes nothing", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
+    Directory.CreateDirectory(user.ConfigDir);
+    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(("a", "A", false, false, null)));
+    var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
+    var before = File.ReadAllBytes(user.ShortcutsPath);
+    Eq(0, await Sync.RunAsync(HeroicInstall.Locate(exe, heroicData), new SteamInstall(Path.Combine(root, "Steam")), user,
+        new SyncOptions { DryRun = true, BackupRoot = Path.Combine(root, "b") }));
+    True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(before), "file changed in dry run");
+    True(!Directory.Exists(Path.Combine(root, "b")), "backup folder created in dry run");
+});
+
+Test("Image type sniffing", () =>
+{
+    Eq(".png", Artwork.SniffExtension(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0 }));
+    Eq(".jpg", Artwork.SniffExtension(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }));
+    Eq("", Artwork.SniffExtension(Encoding.ASCII.GetBytes("<html>error</html>")));
+});
+
+// ---------- run ----------
+int failed = 0;
+foreach (var (name, body) in tests)
+{
+    var savedOut = Console.Out;
+    Console.SetOut(TextWriter.Null);
+    try { await body(); Console.SetOut(savedOut); Console.WriteLine($"PASS  {name}"); }
+    catch (Exception ex) { Console.SetOut(savedOut); failed++; Console.WriteLine($"FAIL  {name}\n      {ex.Message}"); }
+}
+Console.WriteLine(failed == 0 ? $"\nAll {tests.Count} tests passed." : $"\n{failed} of {tests.Count} tests failed.");
+return failed == 0 ? 0 : 1;
+
+static byte[] EntryBytes(KvNode entry)
+{
+    var root = KvNode.Map("");
+    string key = entry.Key;
+    entry.Key = "x"; // compare content, not the list position key
+    root.Children.Add(entry);
+    var bytes = BinaryVdf.Serialize(root);
+    entry.Key = key;
+    return bytes;
+}
+static string WriteTemp(byte[] bytes) { var p = Path.GetTempFileName(); File.WriteAllBytes(p, bytes); return p; }

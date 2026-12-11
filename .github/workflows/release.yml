@@ -1,0 +1,76 @@
+name: Build and release
+
+# Every push to main is built and tested. A GitHub Release with HeroicSteamSync.exe is created
+# only when <Version> in src/HeroicSteamSync/HeroicSteamSync.csproj is new (no tag v<Version> yet).
+# To publish a new version: bump <Version>, push to main.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to create tags and releases
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history and tags, to check whether this version was released already
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$proj = Get-Content src/HeroicSteamSync/HeroicSteamSync.csproj
+          $version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
+          if (-not $version) { throw "No <Version> in HeroicSteamSync.csproj" }
+          $tag = "v$version"
+          $exists = [bool](git tag --list $tag)
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag"         >> $env:GITHUB_OUTPUT
+          "release=$(-not $exists)".ToLower() >> $env:GITHUB_OUTPUT
+          if ($exists) { Write-Host "$tag already released: build and test only." }
+          else         { Write-Host "New version $version: will be released as $tag." }
+
+      - name: Test
+        run: dotnet run --project tests/HeroicSteamSync.Tests -c Release
+
+      - name: Publish single-file exe
+        run: dotnet publish src/HeroicSteamSync -c Release -r win-x64 -o publish
+
+      - name: Smoke test the exe
+        shell: pwsh
+        run: |
+          ./publish/HeroicSteamSync.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "exe failed to start" }
+          Get-Item publish/HeroicSteamSync.exe | Select-Object Name, Length
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeroicSteamSync-${{ steps.version.outputs.version }}-${{ github.sha }}
+          path: publish/HeroicSteamSync.exe
+
+      - name: Create release
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          Copy-Item publish/HeroicSteamSync.exe "HeroicSteamSync-${{ steps.version.outputs.version }}-win-x64.exe"
+          gh release create "${{ steps.version.outputs.tag }}" `
+            "HeroicSteamSync-${{ steps.version.outputs.version }}-win-x64.exe" `
+            --target "${{ github.sha }}" `
+            --title "HeroicSteamSync ${{ steps.version.outputs.version }}" `
+            --generate-notes

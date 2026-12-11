@@ -1,0 +1,378 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using HeroicSteamSync.Heroic;
+
+namespace HeroicSteamSync;
+
+/// <summary>
+/// What a Steam shortcut runs: "HeroicSteamSync play heroic://launch?appName=...&runner=legendary".
+/// Installed game: starts it through Heroic and stays alive while it runs, so Steam shows it as playing.
+/// Not installed: downloads it right here in the console with Heroic's own legendary.exe, then starts it.
+/// </summary>
+public static partial class Launcher
+{
+    public static int Play(HeroicInstall heroic, string heroicUrl)
+    {
+        var appName = HeroicInstall.AppNameFromHeroicShortcut($"\"{heroicUrl}\"")
+            ?? throw new ArgumentException($"Not a Heroic Epic link: {heroicUrl}");
+
+        var installed = heroic.ReadInstalled();
+        if (!installed.TryGetValue(appName, out var game))
+        {
+            var title = TitleFor(heroic, appName);
+            Console.Title = $"Installing {title}";
+            int rc = Install(heroic, appName, title);
+            if (rc != 0) { Pause(); return rc; }
+            installed = heroic.ReadInstalled();
+            if (!installed.TryGetValue(appName, out game)) { Console.WriteLine("The game is not listed as installed after all."); Pause(); return 1; }
+            Console.WriteLine();
+            Console.WriteLine("Press Enter to play now, or close this window to play later from Steam.");
+            Console.ReadLine();
+        }
+        return LaunchAndWait(heroic, heroicUrl, game.InstallPath);
+    }
+
+    // ------------------------------------------------------------------ launch
+
+    private static int LaunchAndWait(HeroicInstall heroic, string heroicUrl, string installPath)
+    {
+        if (IsHeroicRunning())
+        {
+            Console.WriteLine("Heroic is already open: the game will start from that window, so the Steam overlay");
+            Console.WriteLine("and controller support won't attach. Close Heroic before pressing Play to avoid this.");
+            Thread.Sleep(3000);
+        }
+
+        var psi = new ProcessStartInfo(heroic.ExePath) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(heroic.ExePath)! };
+        psi.ArgumentList.Add("--no-gui");
+        psi.ArgumentList.Add(heroicUrl);
+        using var heroicProcess = Process.Start(psi);
+        if (OperatingSystem.IsWindows()) FreeConsole(); // nothing more to show; don't leave a window behind the game
+
+        // Heroic stays alive until the game ends when it was started by us. If it was already open, this
+        // process quits at once and the running window starts the game, so we also watch for processes
+        // running from the game's folder (the way Playnite tracks Epic games).
+        var started = DateTime.UtcNow;
+        bool seenGame = false;
+        int emptyPolls = 0;
+        while (true)
+        {
+            Thread.Sleep(2000);
+            bool heroicAlive = heroicProcess is { HasExited: false };
+            bool gameAlive = !string.IsNullOrEmpty(installPath) && AnyProcessUnder(installPath);
+            if (gameAlive) { seenGame = true; emptyPolls = 0; continue; }
+            if (heroicAlive) continue;
+            if (seenGame) { if (++emptyPolls >= 3) break; continue; }            // game closed
+            if (DateTime.UtcNow - started > TimeSpan.FromSeconds(90)) break;      // game never appeared
+        }
+        return 0;
+    }
+
+    private static bool IsHeroicRunning() => Process.GetProcessesByName("Heroic").Length > 0;
+
+    private static bool AnyProcessUnder(string folder)
+    {
+        string prefix = Path.GetFullPath(folder).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        foreach (var p in Process.GetProcesses())
+        {
+            using (p)
+            {
+                var path = ImagePath(p);
+                if (path is not null && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static string? ImagePath(Process p)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            try { return p.MainModule?.FileName; } catch { return null; }
+        }
+        IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, p.Id);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var buf = new char[1024];
+            int size = buf.Length;
+            return QueryFullProcessImageNameW(h, 0, buf, ref size) ? new string(buf, 0, size) : null;
+        }
+        finally { CloseHandle(h); }
+    }
+
+    // ------------------------------------------------------------------ install
+
+    private static int Install(HeroicInstall heroic, string appName, string title)
+    {
+        Console.WriteLine($"{title} is not installed yet.");
+        Console.WriteLine();
+
+        if (!File.Exists(heroic.LegendaryExe))
+        {
+            Console.WriteLine($"Heroic's legendary.exe was not found at {heroic.LegendaryExe}. Install it from Heroic instead.");
+            return 1;
+        }
+        if (!File.Exists(Path.Combine(heroic.LegendaryConfigDir, "user.json")))
+        {
+            Console.WriteLine("You are not signed in to Epic in Heroic. Open Heroic, sign in, and press Play again.");
+            return 1;
+        }
+        if (IsHeroicRunning())
+            Console.WriteLine("Note: Heroic is open. Downloading here is fine; Heroic will show the game as installed after you restart it.\n");
+
+        var (download, disk) = Sizes(heroic, appName);
+        if (disk > 0) Console.WriteLine($"Download: {Gib(download)}   Size on disk: {Gib(disk)}");
+
+        string defaultBase = heroic.DefaultInstallPath();
+        string basePath;
+        while (true)
+        {
+            Console.Write($"Install into folder [{defaultBase}]: ");
+            var answer = Console.ReadLine();
+            if (answer is null) return 1; // console closed
+            basePath = string.IsNullOrWhiteSpace(answer) ? defaultBase : answer.Trim().Trim('"');
+            if (!Path.IsPathFullyQualified(basePath)) { Console.WriteLine("Please type a full path, e.g. D:\\Games"); continue; }
+            try { Directory.CreateDirectory(basePath); }
+            catch (Exception ex) { Console.WriteLine($"Can't use that folder: {ex.Message}"); continue; }
+            long free = FreeSpace(basePath);
+            if (disk > 0 && free >= 0 && free < disk)
+            {
+                Console.WriteLine($"Not enough space there: {Gib(free)} free, {Gib(disk)} needed.");
+                continue;
+            }
+            break;
+        }
+
+        Console.WriteLine($"\nDownloading {title} into {basePath}. Press Ctrl+C to stop; pressing Play again resumes.\n");
+        var result = RunLegendaryInstall(heroic, appName, basePath);
+        Console.WriteLine();
+        if (!result.Ok)
+        {
+            Console.WriteLine($"Installation did not finish: {result.Reason}");
+            Console.WriteLine("Press Play in Steam again to resume, or install it from Heroic.");
+            return 1;
+        }
+
+        Console.WriteLine($"{title} is installed.");
+        RunPrerequisite(heroic, appName);
+        Console.WriteLine("Steam's \"Epic Games - Installed\" collection updates the next time you run the sync.");
+        return 0;
+    }
+
+    private sealed record InstallResult(bool Ok, string Reason);
+
+    private static InstallResult RunLegendaryInstall(HeroicInstall heroic, string appName, string basePath)
+    {
+        var psi = new ProcessStartInfo(heroic.LegendaryExe)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true, // closed right away: legendary must never wait for an answer
+        };
+        // Same arguments Heroic uses (games.ts): no DLC prompt, no selective-download prompt.
+        foreach (var a in new[] { "install", appName, "-y", "--platform", "Windows", "--base-path", basePath, "--skip-dlcs", "--skip-sdl" })
+            psi.ArgumentList.Add(a);
+        psi.Environment["LEGENDARY_CONFIG_PATH"] = heroic.LegendaryConfigDir;
+        psi.Environment["PYTHONUNBUFFERED"] = "1";
+
+        using var proc = Process.Start(psi)!;
+        proc.StandardInput.Close();
+
+        var log = new StringBuilder();
+        var progress = new ProgressView();
+        void OnLine(string? line)
+        {
+            if (line is null) return;
+            lock (log) { log.AppendLine(line); progress.Feed(line); }
+        }
+        proc.OutputDataReceived += (_, e) => OnLine(e.Data);
+        proc.ErrorDataReceived += (_, e) => OnLine(e.Data);
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+
+        bool cancelled = false;
+        ConsoleCancelEventHandler onCancel = (_, e) =>
+        {
+            e.Cancel = true; cancelled = true;
+            try { proc.Kill(entireProcessTree: true); } catch { }
+        };
+        Console.CancelKeyPress += onCancel;
+
+        // legendary retries failed chunks forever; stop if nothing has moved for 10 minutes.
+        while (!proc.WaitForExit(1000))
+        {
+            if (DateTime.UtcNow - progress.LastChange > TimeSpan.FromMinutes(10))
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                progress.Done();
+                return new InstallResult(false, "no download progress for 10 minutes (network problem?)");
+            }
+        }
+        proc.WaitForExit();
+        Console.CancelKeyPress -= onCancel;
+        progress.Done();
+
+        string text = log.ToString();
+        if (cancelled) return new InstallResult(false, "stopped by you");
+        // legendary exits with 0 on many failures, so check its output and files too (see the verification report).
+        if (proc.ExitCode != 0) return new InstallResult(false, LastError(text) ?? $"legendary exited with code {proc.ExitCode}");
+        foreach (var bad in new[] { "CRITICAL:", "Traceback", "Installation failed after", "third-party store", "Failed to acquire installed data lock" })
+            if (text.Contains(bad, StringComparison.Ordinal)) return new InstallResult(false, LastError(text) ?? bad);
+        if (!text.Contains("Finished installation process") && !text.Contains("Download size is 0"))
+            return new InstallResult(false, LastError(text) ?? "legendary did not report a finished installation");
+        if (File.Exists(Path.Combine(heroic.LegendaryConfigDir, "tmp", $"{appName}.resume")))
+            return new InstallResult(false, "the download left unfinished files behind");
+        if (!heroic.ReadInstalled().ContainsKey(appName))
+            return new InstallResult(false, "the game is missing from legendary's installed list");
+        return new InstallResult(true, "");
+    }
+
+    private static string? LastError(string log) =>
+        log.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Contains("ERROR:") || l.Contains("CRITICAL:") || l.Contains("Error"));
+
+    /// <summary>Runs the game's listed prerequisite (VC++ etc.), which legendary skips with -y and Heroic skips on Windows.</summary>
+    private static void RunPrerequisite(HeroicInstall heroic, string appName)
+    {
+        if (!heroic.ReadInstalled().TryGetValue(appName, out var game) || game.PrereqInfo is not { } info) return;
+        if (info.TryGetProperty("installed", out var done) && done.ValueKind == JsonValueKind.True) return;
+        string? rel = info.TryGetProperty("path", out var p) ? p.GetString() : null;
+        if (string.IsNullOrWhiteSpace(rel)) return;
+        string name = info.TryGetProperty("name", out var n) ? n.GetString() ?? "prerequisites" : "prerequisites";
+        string args = info.TryGetProperty("args", out var a) ? a.GetString() ?? "" : "";
+        string exe = Path.Combine(game.InstallPath, rel);
+        if (!File.Exists(exe)) return;
+
+        Console.Write($"\nThis game needs {name}. Install it now? Windows may ask for permission. [Y/n]: ");
+        var answer = Console.ReadLine();
+        if (answer is not null && answer.Trim().StartsWith("n", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo(exe, args)
+            { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
+            proc?.WaitForExit();
+        }
+        catch (Exception ex) { Console.WriteLine($"Could not run {name}: {ex.Message}"); }
+    }
+
+    private static (long Download, long Disk) Sizes(HeroicInstall heroic, string appName)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(heroic.LegendaryExe)
+            { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+            foreach (var x in new[] { "info", appName, "--json", "--platform", "Windows" }) psi.ArgumentList.Add(x);
+            psi.Environment["LEGENDARY_CONFIG_PATH"] = heroic.LegendaryConfigDir;
+            using var proc = Process.Start(psi)!;
+            proc.StandardInput.Close();
+            var errTask = proc.StandardError.ReadToEndAsync();
+            var json = proc.StandardOutput.ReadToEnd();
+            proc.WaitForExit(60_000);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("manifest", out var m) && m.ValueKind == JsonValueKind.Object)
+                return (Long(m, "download_size"), Long(m, "disk_size"));
+        }
+        catch (Exception) { }
+        return (0, 0);
+
+        static long Long(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var l) ? l : 0;
+    }
+
+    private static string TitleFor(HeroicInstall heroic, string appName)
+    {
+        try { return heroic.ReadLibrary().FirstOrDefault(g => g.AppName == appName)?.Title ?? appName; }
+        catch (Exception) { return appName; }
+    }
+
+    private static long FreeSpace(string path)
+    {
+        try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace; } catch { return -1; }
+    }
+
+    private static string Gib(long bytes) => $"{bytes / 1024d / 1024 / 1024:0.00} GB";
+
+    private static void Pause()
+    {
+        Console.WriteLine("\nPress Enter to close.");
+        Console.ReadLine();
+    }
+
+    /// <summary>Turns legendary's progress log lines into one updating status line.</summary>
+    private sealed partial class ProgressView
+    {
+        private double _percent;
+        private string _eta = "--:--:--";
+        private double _downloadedMiB;
+        private double _speed;
+        private bool _drawn;
+        public DateTime LastChange { get; private set; } = DateTime.UtcNow;
+
+        public void Feed(string line)
+        {
+            Match m;
+            if ((m = ProgressRx().Match(line)).Success)
+            {
+                double p = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                if (p != _percent) LastChange = DateTime.UtcNow;
+                _percent = p; _eta = m.Groups[2].Value;
+            }
+            else if ((m = DownloadedRx().Match(line)).Success)
+            {
+                double d = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                if (d != _downloadedMiB) LastChange = DateTime.UtcNow;
+                _downloadedMiB = d;
+            }
+            else if ((m = SpeedRx().Match(line)).Success)
+                _speed = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            else
+            {
+                if (line.Contains("[DLManager]") || string.IsNullOrWhiteSpace(line)) return; // other download-manager chatter
+                if (_drawn) { Console.WriteLine(); _drawn = false; }
+                Console.WriteLine(line);
+                return;
+            }
+            Draw();
+        }
+
+        private void Draw()
+        {
+            int width = 30, filled = (int)Math.Round(_percent / 100 * width);
+            string bar = new string('#', filled) + new string('-', width - filled);
+            string text = $"\r[{bar}] {_percent,6:0.0}%  {_downloadedMiB / 1024:0.00} GB  {_speed,6:0.0} MB/s  ETA {_eta}   ";
+            Console.Write(text);
+            _drawn = true;
+        }
+
+        public void Done() { if (_drawn) Console.WriteLine(); _drawn = false; }
+
+        [GeneratedRegex(@"= Progress: ([\d.]+)% \(\d+/\d+\), Running for [\d:]+, ETA: ([\d:]+)")]
+        private static partial Regex ProgressRx();
+        [GeneratedRegex(@" - Downloaded: ([\d.]+) MiB")]
+        private static partial Regex DownloadedRx();
+        [GeneratedRegex(@" \+ Download\s+- ([\d.]+) MiB/s")]
+        private static partial Regex SpeedRx();
+    }
+
+    // ------------------------------------------------------------------ Win32
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool FreeConsole();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int pid);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryFullProcessImageNameW(IntPtr process, uint flags, [Out] char[] name, ref int size);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr handle);
+}
