@@ -216,7 +216,7 @@ Test("Collections: hide not-installed games from the user's dynamic \"Installed\
 
     var c = Collections.Parse(json, 1800000000)!;
     // 3150747864 not installed, 2772242481 installed but currently excluded by us earlier
-    True(c.SetExclusions("Installed", new uint[] { 3150747864u }, new uint[] { 3150747864u, 2772242481u }), "found");
+    Eq(1, c.SetExclusions("Installed", new uint[] { 3150747864u }, new uint[] { 3150747864u, 2772242481u }, dynamicOnly: true), "found the dynamic collection");
     var v = JsonDocument.Parse(CollectionValue(c.ToJson(), "Installed")).RootElement;
     var removed = v.GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).ToList();
     True(removed.Contains(3150747864u), "uninstalled game excluded");
@@ -225,12 +225,72 @@ Test("Collections: hide not-installed games from the user's dynamic \"Installed\
 
     // Once installed, it comes back out of the exclusions; the user's own stay.
     var c2 = Collections.Parse(c.ToJson(), 1800000001)!;
-    c2.SetExclusions("Installed", Array.Empty<uint>(), new uint[] { 3150747864u, 2772242481u });
+    c2.SetExclusions("installed", Array.Empty<uint>(), new uint[] { 3150747864u, 2772242481u }, dynamicOnly: true); // name match ignores case
     var removed2 = JsonDocument.Parse(CollectionValue(c2.ToJson(), "Installed")).RootElement
         .GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).ToList();
     True(!removed2.Contains(3150747864u), "installed game no longer excluded");
     Eq(originalRemoved.Count, removed2.Count, "user's exclusions unchanged");
-    True(!c.SetExclusions("No such collection", new uint[] { 1u }, new uint[] { 1u }), "missing collection reported");
+    Eq(0, c.SetExclusions("No such collection", new uint[] { 1u }, new uint[] { 1u }), "missing collection reported");
+    Eq(0, c.SetExclusions("Favorites", new uint[] { 1u }, new uint[] { 1u }, dynamicOnly: true), "static collections are not 'dynamic'");
+});
+
+Test("Collections: the user's own collection keeps its other fields; only value, timestamp and version change", () =>
+{
+    var json = File.ReadAllText(Fixture("user_collections_synced.json"));
+    var before = CollectionEntry(json, "user-collections.uc-CBfMs2jZAet6");
+    var c = Collections.Parse(json, 1800000000)!;
+    c.SetExclusions("Installed", new uint[] { 3150747864u }, new uint[] { 3150747864u }, dynamicOnly: true);
+    var after = CollectionEntry(c.ToJson(), "user-collections.uc-CBfMs2jZAet6");
+    var keysBefore = before.EnumerateObject().Select(p => p.Name).ToList();
+    var keysAfter = after.EnumerateObject().Select(p => p.Name).ToList();
+    Eq(string.Join(",", keysBefore), string.Join(",", keysAfter), "same fields, same order");
+    Eq("1800000000", after.GetProperty("version").GetString());
+    Eq(1800000000L, after.GetProperty("timestamp").GetInt64());
+});
+
+TestAsync("Default sync keeps not-installed Epic games out of the dynamic \"Installed\" collection; installing brings them back", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("user_collections_synced.json"), user.CollectionsPath);
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
+        ("fallguys", "Fall Guys", false, false, null), ("hades", "Hades", false, false, null)));
+    var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    Directory.CreateDirectory(heroic.LegendaryConfigDir);
+    File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
+    var steam = new SteamInstall(Path.Combine(root, "Steam"));
+    var opts = new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "b") };
+
+    var userOwn = JsonDocument.Parse(CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed")).RootElement
+        .GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).Append(1234567u).ToList();
+    { // give the user one exclusion of their own, which must survive every sync
+        var c0 = Collections.Parse(File.ReadAllText(user.CollectionsPath), 1)!;
+        c0.SetExclusions("Installed", new uint[] { 1234567u }, new uint[] { 1234567u }, dynamicOnly: true);
+        File.WriteAllText(user.CollectionsPath, c0.ToJson());
+    }
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    uint fall = ShortcutIds.ShortId($"\"{exe}\"", "Fall Guys"), hades = ShortcutIds.ShortId($"\"{exe}\"", "Hades");
+    List<uint> Removed() => JsonDocument.Parse(CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed")).RootElement
+        .GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).ToList();
+    True(Removed().Contains(fall), "not-installed game kept out of Installed");
+    True(!Removed().Contains(hades), "installed game stays in Installed");
+
+    // Fall Guys gets installed (e.g. from Steam): the next sync lets it back in.
+    File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}, \"fallguys\": {\"app_name\": \"fallguys\", \"install_path\": \"C:\\\\Games\\\\FG\", \"executable\": \"FG.exe\"}}");
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    True(!Removed().Contains(fall), "installed game is back in Installed");
+    Eq(string.Join(",", userOwn.OrderBy(x => x)), string.Join(",", Removed().OrderBy(x => x)), "the user's own exclusions are untouched");
+
+    // Opt out leaves the collection alone.
+    var before = File.ReadAllText(user.CollectionsPath);
+    File.WriteAllText(heroic.InstalledJsonPath, "{}");
+    Eq(0, await Sync.RunAsync(heroic, steam, user, new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "b"), HideUninstalledInInstalled = false }));
+    Eq(CollectionValue(before, "Installed"), CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed"), "opt-out leaves Installed alone");
 });
 
 // ---------- Retargeting the user's real 163 Heroic shortcuts ----------
@@ -296,7 +356,7 @@ TestAsync("End to end: writes shortcuts + collection, backs up, second run chang
     var steam = new SteamInstall(steamRoot);
     Directory.CreateDirectory(heroic.LegendaryConfigDir);
     File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
-    var opts = new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "backups"), HideUninstalledIn = "Installed" };
+    var opts = new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "backups") }; // "Installed" is handled by default
 
     Eq(0, await Sync.RunAsync(heroic, steam, user, opts), "exit code");
     var collFirst = File.ReadAllText(user.CollectionsPath);

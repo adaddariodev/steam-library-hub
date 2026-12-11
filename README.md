@@ -8,7 +8,8 @@ It uses [Heroic Games Launcher](https://heroicgameslauncher.com) (open source, w
 - **Play** on an installed Epic game in Steam starts it through Heroic.
 - **Play** on a game you own but haven't installed opens a console window: you choose the folder, it downloads
   with a progress bar, installs the prerequisites, and starts the game.
-- Steam collections show which Epic games are installed and which aren't.
+- Epic games you haven't installed are kept out of your Steam **"Installed"** collection, and come back once
+  installed. Three more collections show all, installed and not-installed Epic games.
 - Every game gets its cover, header, hero and logo images.
 
 Windows only. One small `.exe`, no .NET install needed.
@@ -38,7 +39,7 @@ Windows only. One small `.exe`, no .NET install needed.
 |---|---|
 | All your Epic games in the Steam library, with artwork | Hours and achievements on your **Steam profile**: Steam records those only for games you own on Steam |
 | Install an Epic game by pressing Play in Steam | Downloads shown inside Steam's own download page: the progress is in a console window |
-| Play from Steam, with "Playing" status for your friends | Steam's built-in "installed" state for non-installed games: Steam shows every non-Steam game as installed (see [below](#installed-or-not-how-it-appears-in-steam)) |
+| Play from Steam, with "Playing" status for your friends | Steam's built-in installed filter (left panel): Steam shows every non-Steam game as installed there (your **Installed** collection is kept accurate instead, see [below](#installed-or-not-how-it-appears-in-steam)) |
 | Collections: Epic Games / Installed / Not installed | Support for EA app or Ubisoft Connect games sold on Epic (skipped by default; they need those launchers) |
 | No Epic Games Launcher | A PC without Heroic: Heroic stays installed as the Epic sign-in and download engine |
 
@@ -84,15 +85,16 @@ Running it from a terminal lets you read the output; a double-click closes the w
 .\HeroicSteamSync.exe --restart-steam
 ```
 
-If you have a dynamic Steam collection named "Installed" (a collection with the *installed* filter) and want
-Epic games you haven't installed to stay out of it, add `--hide-uninstalled-in Installed`:
-
-```powershell
-.\HeroicSteamSync.exe --restart-steam --hide-uninstalled-in Installed
-```
-
 Steam then shows your Epic games under **Library → Collections → Epic Games**, **Epic Games - Installed**
-and **Epic Games - Not installed**.
+and **Epic Games - Not installed**, and your **Installed** collection contains only the Epic games that are really
+installed.
+
+> **Your "Installed" collection.** Steam counts every non-Steam game as installed, so a dynamic collection with the
+> *installed* filter would list all your Epic games. On every sync the tool takes the not-installed ones out of it,
+> exactly as if you removed them by hand (right-click → *Remove from Installed*), and puts them back once they are
+> installed. It does this by default for every **dynamic** collection named `Installed` (any capitalisation).
+> If you don't have one, create it in Steam (**Collections → New dynamic collection**, filter **Installed**, name
+> it `Installed`) and sync again.
 
 ### 4. Updating the tool
 
@@ -106,7 +108,8 @@ stays the same, the Steam shortcuts keep working without a new sync.
 Run the sync again when:
 
 - you bought or claimed Epic games: **open Heroic first** so its library refreshes, close it, then sync;
-- you installed or uninstalled games: the sync moves them between the *Installed* and *Not installed* collections;
+- you installed or uninstalled games: the sync puts them in or takes them out of **Installed**, and moves them
+  between *Epic Games - Installed* and *Not installed*;
 - you moved the exe.
 
 A typical run:
@@ -121,6 +124,7 @@ Already in Steam: 162 (to update: 0). To add: 1. To remove: 0.
 Asking Steam to close (steam -shutdown)...
 Wrote ...\shortcuts.vdf (backup in ...\HeroicSteamSync\backups\20261211-101500).
 Images written: 4.
+"Installed": 151 not-installed Epic games kept out, 12 installed ones in.
 Collections updated: 12 installed, 151 not installed.
 Starting Steam again...
 Done.
@@ -201,8 +205,9 @@ What the tool does instead:
 | **Epic Games** collection | All your Epic games |
 | **Epic Games - Installed** collection | Only the installed ones |
 | **Epic Games - Not installed** collection | Only the ones you own but haven't installed |
-| Your own dynamic collection given with `--hide-uninstalled-in <name>` | Not-installed Epic games are excluded, using Steam's own "remove from this collection" list. Installed ones come back automatically. Exclusions you made yourself are kept |
-| Steam's built-in installed filter | Still all Epic games (Steam limitation) |
+| Your dynamic **Installed** collection (by default) | Only the Epic games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Games you excluded yourself that aren't Epic games stay excluded |
+| Other collections of yours, with `--hide-uninstalled-in <name>` | The same, for that collection |
+| Steam's built-in installed filter (left panel, *Ready to play*) | Still all Epic games: Steam has no installed flag for non-Steam games |
 
 Installed status comes from Legendary's `installed.json` in Heroic's folder, so a game installed from Steam or
 from Heroic counts as soon as it's installed. The collections are only rewritten when you run the sync: Steam
@@ -227,7 +232,8 @@ HeroicSteamSync --help
 |---|---|
 | `--dry-run` | Shows what would change; writes nothing and doesn't touch Steam |
 | `--restart-steam` | If Steam is open: close it cleanly (`steam -shutdown`, up to 30 s), sync, start it again. Without it, the sync stops when Steam is open |
-| `--hide-uninstalled-in <name>` | Keep not-installed Epic games out of your collection `<name>` |
+| `--hide-uninstalled-in <name>` | Also keep not-installed Epic games out of your collection `<name>` (repeatable). Your dynamic `Installed` collection is always handled |
+| `--keep-uninstalled-in-installed` | Don't touch your `Installed` collection |
 | `--collection <name>` | Base name of the three collections (default `Epic Games`) |
 | `--no-collection` | Don't create or update the three collections |
 | `--include-third-party` | Also add Epic games managed by the EA app or Ubisoft Connect (they still need those launchers) |
@@ -294,8 +300,10 @@ HeroicSteamSync --help
 
    Existing images are never replaced, so images you chose in Steam stay. When a shortcut's id changes, its
    images are renamed to the new id.
-10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the three collections and,
-    with `--hide-uninstalled-in`, the exclusion list of your collection. Only changed entries are rewritten; all
+10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the three collections, and
+    update the exclusion list (`removed`) of your dynamic `Installed` collection (and any `--hide-uninstalled-in`
+    ones): not-installed Epic games in, installed Epic games out. For your collections only the game lists,
+    timestamp and version change. Only changed entries are rewritten; all
     other entries stay byte-for-byte. Unchanged collections aren't rewritten, so a sync with nothing new
     doesn't need to close Steam.
 11. **Start Steam** again if it was closed by the tool.
@@ -366,7 +374,7 @@ Backups go to `%LOCALAPPDATA%\HeroicSteamSync\backups\<date-time>\`.
 back into `Steam\userdata\<id>\config\` (and its `cloudstorage` subfolder), start Steam.
 **Remove the Epic games from Steam:** do the same with the backup from before your first sync, or remove the
 shortcuts in Steam (right-click → Manage → Remove non-Steam game from your library).
-**Uninstall a game:** use Heroic. Then run the sync so it moves to *Not installed*.
+**Uninstall a game:** use Heroic. Then run the sync so it leaves *Installed* and moves to *Not installed*.
 
 ---
 
@@ -379,7 +387,8 @@ shortcuts in Steam (right-click → Manage → Remove non-Steam game from your l
 | `Steam is running...` (exit code 2) | Close Steam, or add `--restart-steam` |
 | `Several Steam users found` | Add `--user <folder name under Steam\userdata>` |
 | New Epic games are missing | Open Heroic so its library refreshes, close it, sync again |
-| A game installed from Steam is still under *Not installed* | Run the sync (Steam can't be edited while it runs) |
+| A game installed from Steam is still under *Not installed*, or missing from *Installed* | Run the sync (Steam can't be edited while it runs) |
+| `No dynamic collection named "Installed"` | Create it in Steam: Collections → New dynamic collection, filter Installed, name `Installed`; sync again |
 | Play opens Heroic's window, or no overlay/controller in game | Heroic was already open: close it (also from the tray) and press Play again |
 | `You are not signed in to Epic in Heroic` | Sign in again in Heroic (Epic sessions expire), close it, press Play |
 | `Installation did not finish: ...` | Read the reason; press Play to resume. If it keeps failing, install from Heroic |
@@ -392,7 +401,8 @@ shortcuts in Steam (right-click → Manage → Remove non-Steam game from your l
 ## Known limits
 
 - **Windows only.**
-- **Steam's built-in "installed" state can't be changed** for non-Steam games; use the collections.
+- **Steam's built-in "installed" state can't be changed** for non-Steam games; your `Installed` collection and the
+  Epic collections are kept accurate instead.
 - **No Steam hours or achievements** for Epic games on your Steam profile.
 - **Heroic must be closed** when you press Play, for overlay and controller support.
 - **Installing from Steam skips DLC** and optional components; use Heroic for those.

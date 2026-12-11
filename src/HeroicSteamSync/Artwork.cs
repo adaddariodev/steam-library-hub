@@ -20,7 +20,7 @@ public sealed class Artwork : IDisposable
     {
         _gridDir = gridDir;
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.2");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.3");
     }
 
     public static bool Exists(string gridDir, string baseName) =>
