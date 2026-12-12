@@ -304,9 +304,9 @@ Test("Real synced library: retargets all Heroic shortcuts to this tool, ids foll
 
     var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
     Eq(0, plan.ToAdd.Count, "nothing new");
-    Eq(163, plan.ToRetarget.Count, "all move to the tool");
+    Eq(163, plan.ToUpdate.Count, "all move to the tool");
 
-    var e0 = plan.ToRetarget[0];
+    var e0 = plan.ToUpdate[0].Entry;
     var app = HeroicInstall.AppNameFromHeroicShortcut(e0.GetString("LaunchOptions"))!;
     ShortcutsFile.Retarget(e0, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(app));
     Eq(ShortcutIds.ShortId(selfTarget.Exe, e0.GetString("AppName")), ShortcutsFile.ShortIdOf(e0), "id from new exe");
@@ -317,11 +317,88 @@ Test("Real synced library: retargets all Heroic shortcuts to this tool, ids foll
     var valhalla = sf.Entries.First(e => e.GetString("AppName") == "Assassins Creed: Valhalla");
     Eq(3593710184u, ShortcutsFile.ShortIdOf(valhalla));
     // After retargeting, planning again finds nothing to do.
-    foreach (var e in plan.ToRetarget.Skip(1))
-        ShortcutsFile.Retarget(e, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!));
-    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), selfTarget).ToRetarget.Count, "idempotent");
+    foreach (var (g, e) in plan.ToUpdate.Skip(1))
+        ShortcutsFile.Refresh(e, g.Title, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(g.AppName));
+    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), selfTarget).ToUpdate.Count, "idempotent");
     var reparsed = ShortcutsFile.Load(WriteTemp(sf.Serialize()));
     Eq(164, reparsed.Entries.Count, "all entries survive a write");
+});
+
+Test("Re-sync re-applies everything: new Epic title, switched-off overlay, other program", () =>
+{
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var e = ShortcutsFile.NewEntry("Old Title", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("hades"), "", 0);
+    e.Get("AllowOverlay")!.NumberValue = 0;
+    e.Get("IsHidden")!.NumberValue = 1;      // the user's choice: must survive
+    e.Get("LastPlayTime")!.NumberValue = 42;  // Steam's data: must survive
+    sf.Add(e);
+    var lib = HeroicInstall.ParseLibrary(HeroicLibraryJson(("hades", "Hades", true, false, null)));
+    var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    Eq(1, plan.ToUpdate.Count, "outdated entry found");
+    ShortcutsFile.Refresh(plan.ToUpdate[0].Entry, "Hades", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("hades"));
+    Eq("Hades", e.GetString("AppName"));
+    Eq(1L, e.Get("AllowOverlay")!.NumberValue);
+    Eq(1L, e.Get("IsHidden")!.NumberValue, "hidden kept");
+    Eq(42L, e.Get("LastPlayTime")!.NumberValue, "last played kept");
+    Eq(ShortcutIds.ShortId(selfTarget.Exe, "Hades"), ShortcutsFile.ShortIdOf(e), "id follows the new name");
+    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), selfTarget).ToUpdate.Count, "nothing left to do");
+});
+
+TestAsync("Images: every sync checks each one; source changes refresh it; images you changed in Steam are kept", async () =>
+{
+    // tiny local web server standing in for Epic's image CDN
+    int port = 18000 + Random.Shared.Next(2000);
+    using var listener = new System.Net.HttpListener();
+    listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+    listener.Start();
+    byte[] Jpg(byte tag) => new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, tag };
+    var serving = Task.Run(async () =>
+    {
+        while (listener.IsListening)
+        {
+            System.Net.HttpListenerContext ctx;
+            try { ctx = await listener.GetContextAsync(); } catch { break; }
+            var body = Jpg((byte)ctx.Request.Url!.AbsolutePath.Length);
+            ctx.Response.OutputStream.Write(body); ctx.Response.Close();
+        }
+    });
+    string U(string path) => $"http://127.0.0.1:{port}/{path}";
+
+    var dir = Directory.CreateTempSubdirectory("art-").FullName;
+    var stateDir = Directory.CreateTempSubdirectory("state-").FullName;
+    File.WriteAllBytes(Path.Combine(dir, "7p.jpg"), new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 99 }); // from an older version, no record
+
+    var state = ArtworkState.Load(stateDir, "1");
+    using (var art = new Artwork(dir, state))
+    {
+        var r = await art.RefreshAsync(7, U("tall.jpg"), U("wide.jpg"), null, CancellationToken.None);
+        Eq(4, r.Written, "first sync: all four written, the old unrecorded one adopted and refreshed");
+    }
+    state.Save();
+    Eq(9, File.ReadAllBytes(Path.Combine(dir, "7p.jpg"))[4], "refreshed from the source (the server tags it with the path length, 9)");
+
+    state = ArtworkState.Load(stateDir, "1");
+    using (var art = new Artwork(dir, state))
+    {
+        var r = await art.RefreshAsync(7, U("tall.jpg"), U("wide.jpg"), null, CancellationToken.None);
+        Eq(4, r.Unchanged, "same sources: nothing downloaded again");
+
+        File.WriteAllBytes(Path.Combine(dir, "7_hero.jpg"), new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 200 }); // you changed it in Steam
+        r = await art.RefreshAsync(7, U("tall-new.jpg"), U("wide.jpg"), null, CancellationToken.None);
+        Eq(1, r.Written, "portrait source changed: refreshed");
+        Eq(1, r.KeptCustom, "your hero image kept");
+        Eq(200, File.ReadAllBytes(Path.Combine(dir, "7_hero.jpg"))[4]);
+
+        r = await new Artwork(dir, state, forceDownload: true).RefreshAsync(7, U("tall-new.jpg"), U("wide.jpg"), null, CancellationToken.None);
+        Eq(3, r.Written, "--redownload-images: all of ours again");
+        Eq(1, r.KeptCustom, "...but still not yours");
+    }
+    state.Save();
+
+    state = ArtworkState.Load(stateDir, "1");
+    state.Rename(new[] { (7u, 8u) });
+    True(state.Get("8p") is not null && state.Get("7p") is null, "records follow an id change");
+    listener.Stop();
 });
 
 Test("Grid images follow a changed id and never overwrite", () =>

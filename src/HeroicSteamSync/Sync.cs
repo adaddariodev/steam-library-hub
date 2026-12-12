@@ -11,6 +11,8 @@ public sealed class SyncOptions
     public bool IncludeThirdParty { get; init; }
     public bool Prune { get; init; }
     public bool Artwork { get; init; } = true;
+    /// <summary>Download every image the tool manages again, even when the source didn't change.</summary>
+    public bool RedownloadImages { get; init; }
     /// <summary>Base name of our collections: "&lt;name&gt;", "&lt;name&gt; - Installed", "&lt;name&gt; - Not installed". Null = none.</summary>
     public string? CollectionName { get; init; } = "Epic Games";
     /// <summary>
@@ -22,6 +24,9 @@ public sealed class SyncOptions
     public IReadOnlyList<string> HideUninstalledIn { get; init; } = Array.Empty<string>();
     public const string InstalledCollectionName = "Installed";
     public string BackupRoot { get; init; } = DefaultBackupRoot();
+    /// <summary>Where the tool remembers which library images it wrote.</summary>
+    public string StateDir { get; init; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeroicSteamSync");
     /// <summary>What shortcuts point at; null = Heroic's own format.</summary>
     public ShortcutTarget? Target { get; init; }
 
@@ -34,7 +39,7 @@ public sealed record SyncPlan(
     List<(EpicGame Game, string Reason)> Skipped,
     List<KvNode> ToRemove,
     List<(EpicGame Game, KvNode Entry)> Existing,
-    List<KvNode> ToRetarget);
+    List<(EpicGame Game, KvNode Entry)> ToUpdate);
 
 public static class Sync
 {
@@ -70,12 +75,10 @@ public static class Sync
             toAdd.Add(g);
         }
 
-        // Shortcuts of ours (or Heroic's) that point at something else than the chosen target.
-        var toRetarget = existing
-            .Select(x => x.Item2)
-            .Where(e => e.GetString("Exe") != target.Exe ||
-                        e.GetString("LaunchOptions") != target.LaunchOptionsFor(HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!))
-            .ToList();
+        // Every run re-applies everything to the games already in Steam, as on the first sync: what they run,
+        // their name (Epic's current title), overlay/controller switches and the id that follows from those.
+        var toUpdate = existing.Where(x => ShortcutsFile.NeedsRefresh(x.Item2, x.Item1.Title, target.Exe, target.StartDir,
+            target.LaunchOptionsFor(x.Item1.AppName))).ToList();
 
         var toRemove = new List<KvNode>();
         if (o.Prune)
@@ -86,7 +89,7 @@ public static class Sync
                 if (app is not null && !owned.Contains(app)) toRemove.Add(e);
             }
         }
-        return new SyncPlan(toAdd, skipped, toRemove, existing, toRetarget);
+        return new SyncPlan(toAdd, skipped, toRemove, existing, toUpdate);
     }
 
     public static async Task<int> RunAsync(HeroicInstall heroic, SteamInstall steam, SteamUser user, SyncOptions o)
@@ -111,23 +114,24 @@ public static class Sync
         foreach (var (g, reason) in plan.Skipped) Console.WriteLine($"  - skip {g.Title}: {reason}");
         foreach (var g in plan.ToAdd) Console.WriteLine($"  + add  {g.Title}{(installedSet.Contains(g.AppName) ? "" : "  (not installed)")}");
         foreach (var e in plan.ToRemove) Console.WriteLine($"  x remove {e.GetString("AppName")} (no longer in your Epic library)");
-        Console.WriteLine($"Already in Steam: {plan.Existing.Count} (to update: {plan.ToRetarget.Count}). To add: {plan.ToAdd.Count}. To remove: {plan.ToRemove.Count}.");
+        foreach (var (g, e) in plan.ToUpdate) Console.WriteLine($"  ~ update {g.Title}{(e.GetString("AppName") != g.Title ? $" (was \"{e.GetString("AppName")}\")" : "")}");
+        Console.WriteLine($"Already in Steam: {plan.Existing.Count} (to update: {plan.ToUpdate.Count}). To add: {plan.ToAdd.Count}. To remove: {plan.ToRemove.Count}.");
 
         if (o.DryRun) { Console.WriteLine("Dry run: nothing was changed."); return 0; }
 
         // ---- apply shortcut changes in memory
         var gridRenames = new List<(uint From, uint To)>();
-        foreach (var e in plan.ToRetarget)
+        foreach (var (g, e) in plan.ToUpdate)
         {
             uint oldId = ShortcutsFile.ShortIdOf(e);
-            var app = HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!;
-            ShortcutsFile.Retarget(e, target.Exe, target.StartDir, target.LaunchOptionsFor(app));
-            gridRenames.Add((oldId, ShortcutsFile.ShortIdOf(e)));
+            ShortcutsFile.Refresh(e, g.Title, target.Exe, target.StartDir, target.LaunchOptionsFor(g.AppName));
+            uint newId = ShortcutsFile.ShortIdOf(e);
+            if (newId != oldId) gridRenames.Add((oldId, newId));
         }
         foreach (var g in plan.ToAdd)
             shortcuts.Add(ShortcutsFile.NewEntry(g.Title, target.Exe, target.StartDir, target.LaunchOptionsFor(g.AppName), icon: "", lastPlayTime: 0));
         foreach (var e in plan.ToRemove) shortcuts.Remove(e);
-        bool shortcutsChange = plan.ToAdd.Count > 0 || plan.ToRemove.Count > 0 || plan.ToRetarget.Count > 0;
+        bool shortcutsChange = plan.ToAdd.Count > 0 || plan.ToRemove.Count > 0 || plan.ToUpdate.Count > 0;
 
         var heroicEntries = shortcuts.Entries
             .Select(e => (Entry: e, App: HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!))
@@ -192,20 +196,27 @@ public static class Sync
             WriteAtomic(user.ShortcutsPath, shortcuts.Serialize());
             Console.WriteLine($"Wrote {user.ShortcutsPath} (backup in {backupDir}).");
         }
+        var artState = ArtworkState.Load(o.StateDir, user.AccountId);
         if (gridRenames.Count > 0)
+        {
             Console.WriteLine($"Moved images of {MoveGridImages(user.GridDir, gridRenames)} games to their new shortcut ids.");
+            artState.Rename(gridRenames);
+        }
 
         if (o.Artwork)
         {
             var byApp = games.GroupBy(g => g.AppName).ToDictionary(g => g.Key, g => g.First());
-            using var art = new Artwork(user.GridDir);
-            int images = 0;
-            foreach (var (entry, app) in heroicEntries)
+            using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
+            var jobs = heroicEntries.Where(x => byApp.ContainsKey(x.App)).ToList();
+            var results = new ArtworkResult();
+            await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (x, ct) =>
             {
-                if (!byApp.TryGetValue(app, out var g)) continue;
-                images += await art.EnsureAsync(ShortcutsFile.ShortIdOf(entry), g.ArtSquare, g.ArtCover, g.ArtLogo, CancellationToken.None);
-            }
-            Console.WriteLine($"Images written: {images}.");
+                var g = byApp[x.App];
+                var r = await art.RefreshAsync(ShortcutsFile.ShortIdOf(x.Entry), g.ArtSquare, g.ArtCover, g.ArtLogo, ct);
+                lock (results) results.Add(r);
+            });
+            artState.Save();
+            Console.WriteLine($"Images: {results.Written} written, {results.Unchanged} already up to date, {results.KeptCustom} kept (changed by you in Steam), {results.Failed} failed.");
         }
 
         if (collectionChange)

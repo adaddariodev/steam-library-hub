@@ -123,14 +123,18 @@ Shortcuts run: "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe" p
 Already in Steam: 162 (to update: 0). To add: 1. To remove: 0.
 Asking Steam to close (steam -shutdown)...
 Wrote ...\shortcuts.vdf (backup in ...\HeroicSteamSync\backups\20261211-101500).
-Images written: 4.
+Images: 4 written, 648 already up to date, 0 kept (changed by you in Steam), 0 failed.
 "Installed": 151 not-installed Epic games kept out, 12 installed ones in.
 Collections updated: 12 installed, 151 not installed.
 Starting Steam again...
 Done.
 ```
 
-Running it twice in a row changes nothing the second time, and in that case it doesn't need to close Steam.
+**Every run is a full sync, like the first one.** For the games already in Steam it re-applies everything the
+first sync would write: what the shortcut runs, the game's current Epic title, the overlay and controller
+switches, the images and all the collections. Only what is out of date is actually written, so running it twice in a
+row changes nothing the second time, and in that case it doesn't need to close Steam.
+Your own choices stay: a game you hid in Steam stays hidden, and an image you replaced in Steam is kept.
 
 **Exit codes:** `0` done · `1` error (message shown) · `2` Steam is running and `--restart-steam` wasn't given ·
 `3` Steam didn't close within 30 seconds (nothing was changed).
@@ -238,7 +242,8 @@ HeroicSteamSync --help
 | `--no-collection` | Don't create or update the three collections |
 | `--include-third-party` | Also add Epic games managed by the EA app or Ubisoft Connect (they still need those launchers) |
 | `--prune` | Remove Epic shortcuts for games that are no longer in your Epic library |
-| `--no-art` | Don't download images |
+| `--no-art` | Don't download or check images |
+| `--redownload-images` | Download every image again, even unchanged ones (images you replaced in Steam are still kept) |
 | `--direct-heroic` | Point shortcuts straight at Heroic (`Heroic.exe --no-gui heroic://...`), like Heroic's own "Add to Steam". No install from Steam and no background tracking |
 | `--user <accountId>` | Which Steam user (the folder name under `Steam\userdata`). Default: the only user, or the one last signed in |
 | `--steam-path <dir>` | Steam folder. Default: from the registry (`HKCU\Software\Valve\Steam\SteamPath`), else `C:\Program Files (x86)\Steam` |
@@ -283,7 +288,9 @@ HeroicSteamSync --help
    - skip games managed by the EA app or Ubisoft Connect (unless `--include-third-party`);
    - skip games already in Steam through the Epic launcher, for example added by BoilR;
    - recognise games already added by this tool or by Heroic's "Add to Steam", so nothing is added twice;
-   - shortcuts that point somewhere else (older version, moved exe) are marked for updating.
+   - games already in Steam are compared with what a first sync would write: name (Epic's current title),
+     program, folder, launch options, overlay and controller switches, and the id that follows from them.
+     Anything different is updated; the hidden flag, last-played time and any other field stay as they are.
 7. **If Steam is running** and something must be written: stop, or with `--restart-steam` run
    `steam.exe -shutdown` and wait up to 30 seconds. Steam is never killed. Steam rewrites `shortcuts.vdf` when it
    exits, so writing while it runs would be lost.
@@ -298,8 +305,15 @@ HeroicSteamSync --help
    | `<id>_hero.jpg/png` | Banner on the game's page | wide box art |
    | `<id>_logo.png` | Logo over the banner | Epic logo, or a transparent 1×1 image that hides the title text |
 
-   Existing images are never replaced, so images you chose in Steam stay. When a shortcut's id changes, its
-   images are renamed to the new id.
+   Every image is checked on every sync. The tool records what it wrote in each slot (a SHA-256 hash and the
+   source address, in `%LOCALAPPDATA%\HeroicSteamSync\artwork-<user>.json`):
+   - missing image → downloaded;
+   - image the tool wrote, source unchanged → left as is (no download);
+   - image the tool wrote, Epic's image changed → downloaded again;
+   - image that no longer matches what the tool wrote → you replaced it in Steam → kept;
+   - image from before 0.4 (no record yet) → downloaded again once and recorded, as on a first sync.
+
+   When a shortcut's id changes, its images and their records are renamed to the new id.
 10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the three collections, and
     update the exclusion list (`removed`) of your dynamic `Installed` collection (and any `--hide-uninstalled-in`
     ones): not-installed Epic games in, installed Epic games out. For your collections only the game lists,
@@ -364,7 +378,8 @@ legendary.exe install <id> -y --platform Windows --base-path <folder> --skip-dlc
 |---|---|---|
 | `Steam\userdata\<id>\config\shortcuts.vdf` | Sync, when games are added, updated or removed | Yes |
 | `Steam\userdata\<id>\config\cloudstorage\cloud-storage-namespace-1.json` | Sync, when a collection changes | Yes |
-| `Steam\userdata\<id>\config\grid\<id>*.png/jpg` | Sync: new images; renamed when an id changes | No (never overwritten) |
+| `Steam\userdata\<id>\config\grid\<id>*.png/jpg` | Sync: images written or refreshed; renamed when an id changes | No. Images you replaced in Steam are never overwritten |
+| `%LOCALAPPDATA%\HeroicSteamSync\artwork-<id>.json` | Sync: which image the tool wrote in each slot | n/a |
 | `%APPDATA%\heroic\legendaryConfig\legendary\...` | Installing a game from Steam (through Heroic's legendary.exe) | n/a, this is Heroic's normal data |
 | Your chosen install folder | Installing a game from Steam | n/a |
 
