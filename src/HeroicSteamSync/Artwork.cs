@@ -1,9 +1,14 @@
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+
 namespace HeroicSteamSync;
 
 /// <summary>
-/// Downloads Steam library images into userdata/&lt;id&gt;/config/grid, named the way Steam, BoilR and Heroic use:
-/// &lt;id&gt;p (portrait), &lt;id&gt; (wide header), &lt;id&gt;_hero, &lt;id&gt;_logo. Existing files are never replaced,
-/// so images you pick yourself in Steam are kept.
+/// Keeps Steam library images in userdata/&lt;id&gt;/config/grid up to date, named the way Steam, BoilR and Heroic
+/// use: &lt;id&gt;p (portrait), &lt;id&gt; (wide header), &lt;id&gt;_hero, &lt;id&gt;_logo.
+/// Every sync checks every image again: missing ones are downloaded, ones the tool wrote are replaced when the
+/// source image changed (or always, with <c>forceDownload</c>). An image you replaced in Steam is recognised
+/// because it no longer matches what the tool wrote, and is left alone.
 /// </summary>
 public sealed class Artwork : IDisposable
 {
@@ -12,58 +17,78 @@ public sealed class Artwork : IDisposable
     // 1x1 transparent PNG (same bytes as Heroic's transparentSteamLogoHex): hides the title text over the hero image.
     private static readonly byte[] TransparentPng = Convert.FromHexString(
         "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b494441541895636000020000050001d69f16cd0000000049454e44ae426082");
+    private const string TransparentSource = "builtin:transparent-logo";
 
     private readonly HttpClient _http;
     private readonly string _gridDir;
+    private readonly ArtworkState _state;
+    private readonly bool _forceDownload;
 
-    public Artwork(string gridDir)
+    public Artwork(string gridDir, ArtworkState state, bool forceDownload = false)
     {
         _gridDir = gridDir;
+        _state = state;
+        _forceDownload = forceDownload;
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.3");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.4");
+        Directory.CreateDirectory(gridDir);
     }
 
-    public static bool Exists(string gridDir, string baseName) =>
-        KnownExtensions.Any(ext => File.Exists(Path.Combine(gridDir, baseName + ext)));
+    public static bool Exists(string gridDir, string baseName) => Find(gridDir, baseName) is not null;
 
-    /// <summary>Returns the number of images written.</summary>
-    public async Task<int> EnsureAsync(uint shortId, string? portrait, string? wide, string? logo, CancellationToken ct)
+    private static string? Find(string gridDir, string baseName) =>
+        KnownExtensions.Select(ext => Path.Combine(gridDir, baseName + ext)).FirstOrDefault(File.Exists);
+
+    public async Task<ArtworkResult> RefreshAsync(uint shortId, string? portrait, string? wide, string? logo, CancellationToken ct)
     {
-        Directory.CreateDirectory(_gridDir);
-        int written = 0;
+        var r = new ArtworkResult();
         string id = shortId.ToString();
-        written += await FetchAsync($"{id}p", portrait, ct);
-        written += await FetchAsync(id, wide, ct);
-        written += await FetchAsync($"{id}_hero", wide, ct);
-        if (logo is not null) written += await FetchAsync($"{id}_logo", logo, ct);
-        else if (!Exists(_gridDir, $"{id}_logo"))
-        {
-            await File.WriteAllBytesAsync(Path.Combine(_gridDir, $"{id}_logo.png"), TransparentPng, ct);
-            written++;
-        }
-        return written;
+        r.Add(await SlotAsync($"{id}p", portrait, ct));
+        r.Add(await SlotAsync(id, wide, ct));
+        r.Add(await SlotAsync($"{id}_hero", wide, ct));
+        r.Add(await SlotAsync($"{id}_logo", logo ?? TransparentSource, ct));
+        return r;
     }
 
-    private async Task<int> FetchAsync(string baseName, string? url, CancellationToken ct)
+    private async Task<ArtworkOutcome> SlotAsync(string baseName, string? source, CancellationToken ct)
     {
-        if (url is null || Exists(_gridDir, baseName)) return 0;
-        try
+        if (source is null) return ArtworkOutcome.NoSource;
+        string? existing = Find(_gridDir, baseName);
+        var record = _state.Get(baseName);
+
+        if (existing is not null && record is not null)
         {
-            var bytes = await _http.GetByteArrayAsync(url, ct);
-            string ext = SniffExtension(bytes);
-            if (ext.Length == 0) return 0;
-            var target = Path.Combine(_gridDir, baseName + ext);
-            var tmp = target + ".tmp";
-            await File.WriteAllBytesAsync(tmp, bytes, ct);
-            File.Move(tmp, target, overwrite: true);
-            return 1;
+            string hash = Hash(await File.ReadAllBytesAsync(existing, ct));
+            if (hash != record.Value.Hash) return ArtworkOutcome.KeptCustom;                          // replaced by you in Steam
+            if (record.Value.Source == source && !_forceDownload) return ArtworkOutcome.Unchanged;   // already the current image
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        // Missing, written before the tool kept records (adopted and refreshed), source changed, or forced.
+
+        byte[] bytes;
+        if (source == TransparentSource) bytes = TransparentPng;
+        else
         {
-            Console.Error.WriteLine($"  ! image {baseName}: {ex.Message}");
-            return 0;
+            try { bytes = await _http.GetByteArrayAsync(source, ct); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                Console.Error.WriteLine($"  ! image {baseName}: {ex.Message}");
+                return ArtworkOutcome.Failed;
+            }
         }
+        string ext = SniffExtension(bytes);
+        if (ext.Length == 0) { Console.Error.WriteLine($"  ! image {baseName}: not an image"); return ArtworkOutcome.Failed; }
+
+        var target = Path.Combine(_gridDir, baseName + ext);
+        var tmp = target + ".tmp";
+        await File.WriteAllBytesAsync(tmp, bytes, ct);
+        File.Move(tmp, target, overwrite: true);
+        if (existing is not null && !string.Equals(existing, target, StringComparison.OrdinalIgnoreCase))
+            File.Delete(existing); // same image slot, other file type: don't leave two
+        _state.Set(baseName, Hash(bytes), source);
+        return ArtworkOutcome.Written;
     }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     internal static string SniffExtension(byte[] b)
     {
@@ -74,4 +99,92 @@ public sealed class Artwork : IDisposable
     }
 
     public void Dispose() => _http.Dispose();
+}
+
+public enum ArtworkOutcome { Written, Unchanged, KeptCustom, Failed, NoSource }
+
+public sealed class ArtworkResult
+{
+    public int Written { get; private set; }
+    public int Unchanged { get; private set; }
+    public int KeptCustom { get; private set; }
+    public int Failed { get; private set; }
+
+    public void Add(ArtworkOutcome outcome)
+    {
+        switch (outcome)
+        {
+            case ArtworkOutcome.Written: Written++; break;
+            case ArtworkOutcome.Unchanged: Unchanged++; break;
+            case ArtworkOutcome.KeptCustom: KeptCustom++; break;
+            case ArtworkOutcome.Failed: Failed++; break;
+        }
+    }
+
+    public void Add(ArtworkResult other)
+    {
+        Written += other.Written; Unchanged += other.Unchanged; KeptCustom += other.KeptCustom; Failed += other.Failed;
+    }
+}
+
+/// <summary>
+/// Remembers, per Steam user, which image the tool wrote into each grid slot (hash + source), in
+/// %LOCALAPPDATA%\HeroicSteamSync\artwork-&lt;accountId&gt;.json.
+/// </summary>
+public sealed class ArtworkState
+{
+    private readonly string _path;
+    private readonly Dictionary<string, (string Hash, string Source)> _slots;
+    private readonly object _lock = new();
+
+    private ArtworkState(string path, Dictionary<string, (string, string)> slots) { _path = path; _slots = slots; }
+
+    public static ArtworkState Load(string stateDir, string accountId)
+    {
+        var path = Path.Combine(stateDir, $"artwork-{accountId}.json");
+        var slots = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        try
+        {
+            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject root)
+                foreach (var (key, value) in root)
+                    if (value?["hash"]?.GetValue<string>() is string h && value["source"]?.GetValue<string>() is string s)
+                        slots[key] = (h, s);
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"Image records unreadable ({ex.Message}); images will be checked as on a first sync.");
+        }
+        return new ArtworkState(path, slots);
+    }
+
+    public (string Hash, string Source)? Get(string slot)
+    {
+        lock (_lock) return _slots.TryGetValue(slot, out var v) ? v : null;
+    }
+
+    public void Set(string slot, string hash, string source)
+    {
+        lock (_lock) _slots[slot] = (hash, source);
+    }
+
+    /// <summary>When a shortcut's id changes, its images are renamed; their records follow.</summary>
+    public void Rename(IEnumerable<(uint From, uint To)> renames)
+    {
+        lock (_lock)
+            foreach (var (from, to) in renames)
+                foreach (var suffix in new[] { "p", "", "_hero", "_logo" })
+                    if (_slots.Remove($"{from}{suffix}", out var v)) _slots[$"{to}{suffix}"] = v;
+    }
+
+    public void Save()
+    {
+        var root = new JsonObject();
+        lock (_lock)
+            foreach (var (key, v) in _slots.OrderBy(k => k.Key, StringComparer.Ordinal))
+                root[key] = new JsonObject { ["hash"] = v.Hash, ["source"] = v.Source };
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        var tmp = _path + ".tmp";
+        File.WriteAllText(tmp, root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, _path, overwrite: true);
+    }
 }

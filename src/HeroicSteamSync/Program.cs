@@ -3,7 +3,7 @@ using HeroicSteamSync.Heroic;
 using HeroicSteamSync.Steam;
 
 const string Usage = """
-HeroicSteamSync 0.3 - every game in your Epic library (via Heroic) in Steam, installed or not.
+HeroicSteamSync 0.4 - every game in your Epic library (via Heroic) in Steam, installed or not.
 
 Usage:
   HeroicSteamSync [sync] [options]   Add your Epic games to Steam / update them (default command)
@@ -22,6 +22,7 @@ Sync options:
   --include-third-party         Also add Epic games that need the EA app or Ubisoft Connect
   --prune                       Remove Epic shortcuts for games no longer in your library
   --no-art                      Don't download library images
+  --redownload-images           Download all images again (images you changed in Steam are still kept)
   --direct-heroic               Point shortcuts straight at Heroic (no install from Steam)
   --user <accountId>            Steam user (folder name under Steam\userdata)
   --steam-path <dir>            Steam folder (default: from the registry)
@@ -55,6 +56,7 @@ try
     bool thirdParty = Flag("--include-third-party");
     bool prune = Flag("--prune");
     bool noArt = Flag("--no-art");
+    bool redownload = Flag("--redownload-images");
     bool noCollection = Flag("--no-collection");
     bool directHeroic = Flag("--direct-heroic");
     string? collection = Value("--collection");
@@ -103,6 +105,7 @@ try
         IncludeThirdParty = thirdParty,
         Prune = prune,
         Artwork = !noArt,
+        RedownloadImages = redownload,
         CollectionName = noCollection ? null : (collection ?? "Epic Games"),
         HideUninstalledInInstalled = !keepInInstalled,
         HideUninstalledIn = hideIn.Where(h => !h.Equals(SyncOptions.InstalledCollectionName, StringComparison.OrdinalIgnoreCase) || keepInInstalled).ToList(),

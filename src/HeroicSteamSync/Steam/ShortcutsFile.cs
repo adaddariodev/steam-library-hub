@@ -76,6 +76,33 @@ public sealed class ShortcutsFile
         return e;
     }
 
+    /// <summary>True when an existing entry differs from what a first sync would write for it.</summary>
+    public static bool NeedsRefresh(KvNode e, string title, string exe, string startDir, string launchOptions) =>
+        e.GetString("AppName") != title || e.GetString("Exe") != exe || e.GetString("StartDir") != startDir ||
+        e.GetString("LaunchOptions") != launchOptions ||
+        e.Get("AllowOverlay")?.NumberValue != 1 || e.Get("AllowDesktopConfig")?.NumberValue != 1 ||
+        ShortIdOf(e) != ShortcutIds.ShortId(exe, title);
+
+    /// <summary>
+    /// Re-applies what a first sync would write: name, program, folder, launch options, overlay and controller
+    /// switches, and the id that follows from them. Everything else (hidden flag, last played, tags,
+    /// unknown fields) stays as it is.
+    /// </summary>
+    public static void Refresh(KvNode entry, string title, string exe, string startDir, string launchOptions)
+    {
+        Set(entry, "AppName", title);
+        SetInt(entry, "AllowDesktopConfig", 1);
+        SetInt(entry, "AllowOverlay", 1);
+        Retarget(entry, exe, startDir, launchOptions);
+    }
+
+    private static void SetInt(KvNode entry, string key, int value)
+    {
+        var node = entry.Get(key);
+        if (node is not null && node.Type == KvType.Int32) node.NumberValue = value;
+        else if (node is null) entry.Children.Add(KvNode.Int(key, value));
+    }
+
     /// <summary>Points an existing entry somewhere else; its id follows the new Exe, as Steam's own scheme requires.</summary>
     public static void Retarget(KvNode entry, string exe, string startDir, string launchOptions)
     {
