@@ -57,6 +57,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "exe failed to start" }
           Get-Item publish/HeroicSteamSync.exe | Select-Object Name, Length
 
+      # Runs the real, trimmed exe on Windows against a fake Steam + Heroic: catches anything the unit tests can't
+      # (trimming, Windows APIs). The Steam Store note uses the live GOG GamesDB, so a network hiccup only warns.
+      - name: End-to-end run of the exe
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "e2e"
+          $cfg = "$root\Steam\userdata\123\config"
+          New-Item -ItemType Directory -Force "$cfg\cloudstorage", "$root\heroic\store_cache", "$root\heroic\legendaryConfig\legendary" | Out-Null
+          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/user_shortcuts.vdf "$cfg\shortcuts.vdf"
+          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/user_collections_synced.json "$cfg\cloudstorage\cloud-storage-namespace-1.json"
+          Set-Content "$root\heroic\store_cache\legendary_library.json" '{"library":[{"app_name":"Curry","title":"ABZU","is_installed":false,"install":{"is_dlc":false},"runner":"legendary"}]}'
+          New-Item -ItemType File "$root\Heroic.exe" | Out-Null
+
+          ./publish/HeroicSteamSync.exe --no-pause --no-art --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic"
+          if ($LASTEXITCODE -ne 0) { throw "sync exited with $LASTEXITCODE" }
+
+          if (-not (Select-String -Path "$cfg\shortcuts.vdf" -SimpleMatch -Quiet 'play "heroic://launch?appName=Curry&runner=legendary"')) { throw "ABZU shortcut missing" }
+          if (-not (Select-String -Path "$cfg\cloudstorage\cloud-storage-namespace-1.json" -SimpleMatch -Quiet 'heroicsync-RXBpYyBHYW1lcw')) { throw "Epic Games collection missing" }
+          $note = "$root\Steam\userdata\123\2371090\remote\notes_shortcut_ABZU"
+          if ((Test-Path $note) -and (Select-String -Path $note -SimpleMatch -Quiet 'store.steampowered.com/app/384190/')) { Write-Host "Steam Store note OK" }
+          else { Write-Host "::warning::Steam Store note for ABZU not written (GamesDB unreachable?)" }
+
+          # second run: nothing left to change
+          ./publish/HeroicSteamSync.exe --no-pause --no-art --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic" | Tee-Object -Variable second
+          if ($LASTEXITCODE -ne 0) { throw "second sync exited with $LASTEXITCODE" }
+          if (-not ($second -match 'to update: 0\)\. To add: 0\.')) { throw "second run still found changes" }
+
       - name: Create release
         if: steps.version.outputs.release == 'true'
         env:

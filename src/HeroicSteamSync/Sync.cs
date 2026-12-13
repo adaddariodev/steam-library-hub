@@ -7,13 +7,18 @@ namespace HeroicSteamSync;
 public sealed class SyncOptions
 {
     public bool DryRun { get; init; }
-    public bool RestartSteam { get; init; }
+    /// <summary>On by default: if Steam is open, close it cleanly, sync, and start it again.</summary>
+    public bool RestartSteam { get; init; } = true;
+    /// <summary>On by default: a note with the Steam Store link on every Epic game that is also sold on Steam.</summary>
+    public bool StoreNotes { get; init; } = true;
+    /// <summary>Tests replace the web lookups (GOG GamesDB, Steam Store search) with this.</summary>
+    internal Func<string, CancellationToken, Task<string?>>? HttpGet { get; init; }
     public bool IncludeThirdParty { get; init; }
     public bool Prune { get; init; }
     public bool Artwork { get; init; } = true;
     /// <summary>Download every image the tool manages again, even when the source didn't change.</summary>
     public bool RedownloadImages { get; init; }
-    /// <summary>Base name of our collections: "&lt;name&gt;", "&lt;name&gt; - Installed", "&lt;name&gt; - Not installed". Null = none.</summary>
+    /// <summary>The one collection listing all Epic games. Null = none.</summary>
     public string? CollectionName { get; init; } = "Epic Games";
     /// <summary>
     /// On by default: keep not-installed Epic games out of the user's dynamic collections named "Installed"
@@ -154,8 +159,9 @@ public static class Sync
             if (o.CollectionName is { } name)
             {
                 collections.SetOwnCollection(name, allIds);
-                collections.SetOwnCollection($"{name} - Installed", installedIds);
-                collections.SetOwnCollection($"{name} - Not installed", notInstalledIds);
+                // 0.2-0.4 also made these two; they are no longer wanted.
+                collections.DeleteOwnCollection($"{name} - Installed");
+                collections.DeleteOwnCollection($"{name} - Not installed");
             }
             if (o.HideUninstalledInInstalled)
             {
@@ -178,13 +184,13 @@ public static class Sync
         {
             if (!o.RestartSteam)
             {
-                Console.Error.WriteLine("Steam is running. Steam overwrites these files when it exits, so close Steam first, or run again with --restart-steam.");
+                Console.Error.WriteLine("Steam is running. Steam overwrites these files when it exits, so close Steam first (or run without --no-restart-steam).");
                 return 2;
             }
-            Console.WriteLine("Asking Steam to close (steam -shutdown)...");
-            if (!steam.Shutdown(TimeSpan.FromSeconds(30)))
+            Console.WriteLine("Steam is open: asking it to close (steam -shutdown), it will be started again at the end...");
+            if (!steam.Shutdown(TimeSpan.FromSeconds(60)))
             {
-                Console.Error.WriteLine("Steam did not close within 30 s. Nothing was changed. Close Steam yourself and run again.");
+                Console.Error.WriteLine("Steam did not close within 60 s. Nothing was changed. Close Steam yourself and run again.");
                 return 3;
             }
         }
@@ -223,8 +229,11 @@ public static class Sync
         {
             Backup(user.CollectionsPath, backupDir);
             WriteAtomic(user.CollectionsPath, System.Text.Encoding.UTF8.GetBytes(collections!.ToJson()));
-            Console.WriteLine($"Collections updated: {installedIds.Count} installed, {notInstalledIds.Count} not installed.");
+            Console.WriteLine("Collections updated.");
         }
+
+        if (o.StoreNotes)
+            await WriteStoreNotesAsync(user, heroicEntries, games, o);
 
         if (steamWasRunning && o.RestartSteam)
         {
@@ -233,6 +242,44 @@ public static class Sync
         }
         Console.WriteLine("Done.");
         return 0;
+    }
+
+    /// <summary>
+    /// Adds a "Steam Store" note with the store link to every Epic game that is also sold on Steam.
+    /// Notes are separate files, so they are written whether or not anything else changed.
+    /// </summary>
+    private static async Task WriteStoreNotesAsync(SteamUser user, List<(KvNode Entry, string App)> heroicEntries,
+        List<EpicGame> games, SyncOptions o)
+    {
+        var byApp = games.GroupBy(g => g.AppName).ToDictionary(g => g.Key, g => g.First());
+        using var store = new SteamStore(o.StateDir, o.HttpGet);
+        var found = new System.Collections.Concurrent.ConcurrentBag<(string ShortcutName, uint AppId)>();
+        int notOnSteam = 0;
+        var jobs = heroicEntries.Where(x => byApp.ContainsKey(x.App)).ToList();
+        await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (x, ct) =>
+        {
+            var id = await store.ResolveAsync(x.App, byApp[x.App].Title, ct);
+            if (id is uint appId) found.Add((x.Entry.GetString("AppName"), appId));
+            else Interlocked.Increment(ref notOnSteam);
+        });
+        store.Save();
+
+        Directory.CreateDirectory(user.NotesDir);
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        int written = 0, upToDate = 0, skipped = 0;
+        foreach (var (name, appId) in found.OrderBy(f => f.ShortcutName, StringComparer.OrdinalIgnoreCase))
+        {
+            var path = Path.Combine(user.NotesDir, SteamNotes.FileName(name));
+            string? existing = File.Exists(path) ? File.ReadAllText(path) : null;
+            switch (SteamNotes.Apply(existing, appId, now, out var json))
+            {
+                case SteamNotes.Result.Write: WriteAtomic(path, System.Text.Encoding.UTF8.GetBytes(json!)); written++; break;
+                case SteamNotes.Result.UpToDate: upToDate++; break;
+                default: skipped++; Console.Error.WriteLine($"  ! notes file for \"{name}\" has an unknown format; left alone"); break;
+            }
+        }
+        Console.WriteLine($"Steam Store notes: {written} written, {upToDate} already up to date, {notOnSteam} games not sold on Steam" +
+                          (skipped > 0 ? $", {skipped} skipped (unreadable notes file)." : "."));
     }
 
     /// <summary>Renames grid images when a shortcut's id changed, so its artwork follows it. Never overwrites.</summary>

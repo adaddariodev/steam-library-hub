@@ -1,3 +1,4 @@
+using HeroicSteamSync;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
@@ -10,6 +11,8 @@ public sealed record SteamUser(string AccountId, string UserDataDir)
     public string ShortcutsPath => Path.Combine(ConfigDir, "shortcuts.vdf");
     public string GridDir => Path.Combine(ConfigDir, "grid");
     public string CollectionsPath => Path.Combine(ConfigDir, "cloudstorage", "cloud-storage-namespace-1.json");
+    /// <summary>Steam Notes files (Steam's notes app, id 2371090).</summary>
+    public string NotesDir => Path.Combine(UserDataDir, SteamNotes.NotesAppFolder, "remote");
 }
 
 /// <summary>Finds Steam, its users, and starts/stops the client. Logic follows BoilR (steam/utils.rs, steam/restarter.rs).</summary>

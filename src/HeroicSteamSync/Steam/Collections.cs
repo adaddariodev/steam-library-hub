@@ -65,6 +65,26 @@ public sealed class Collections
     }
 
     /// <summary>
+    /// Removes one of our own collections (e.g. one an older version created), the way Steam records a deleted
+    /// collection: the entry becomes {key, timestamp, is_deleted: true, version}. No-op when it doesn't exist.
+    /// </summary>
+    public void DeleteOwnCollection(string name)
+    {
+        string fullKey = $"user-collections.{KeyFor(name)}";
+        int index = IndexOfKey(fullKey);
+        if (index < 0 || ReadValue(index) is null) return; // absent or already deleted
+        var entry = new JsonObject
+        {
+            ["key"] = fullKey,
+            ["timestamp"] = _now,
+            ["is_deleted"] = true,
+            ["version"] = _now.ToString(),
+        };
+        _all[index] = new JsonArray(JsonValue.Create(fullKey), entry);
+        Changed = true;
+    }
+
+    /// <summary>
     /// For the user's own collections called <paramref name="collectionName"/> (case-insensitive; with
     /// <paramref name="dynamicOnly"/>, only dynamic ones, i.e. collections with a filter such as "installed"):
     /// keep the games in <paramref name="exclude"/> in the collection's "removed" list - Steam's own
