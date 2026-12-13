@@ -264,7 +264,7 @@ TestAsync("Default sync keeps not-installed Epic games out of the dynamic \"Inst
     Directory.CreateDirectory(heroic.LegendaryConfigDir);
     File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
     var steam = new SteamInstall(Path.Combine(root, "Steam"));
-    var opts = new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "b") };
+    var opts = new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b") };
 
     var userOwn = JsonDocument.Parse(CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed")).RootElement
         .GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).Append(1234567u).ToList();
@@ -289,7 +289,7 @@ TestAsync("Default sync keeps not-installed Epic games out of the dynamic \"Inst
     // Opt out leaves the collection alone.
     var before = File.ReadAllText(user.CollectionsPath);
     File.WriteAllText(heroic.InstalledJsonPath, "{}");
-    Eq(0, await Sync.RunAsync(heroic, steam, user, new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "b"), HideUninstalledInInstalled = false }));
+    Eq(0, await Sync.RunAsync(heroic, steam, user, new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b"), HideUninstalledInInstalled = false }));
     Eq(CollectionValue(before, "Installed"), CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed"), "opt-out leaves Installed alone");
 });
 
@@ -433,16 +433,17 @@ TestAsync("End to end: writes shortcuts + collection, backs up, second run chang
     var steam = new SteamInstall(steamRoot);
     Directory.CreateDirectory(heroic.LegendaryConfigDir);
     File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
-    var opts = new SyncOptions { Artwork = false, BackupRoot = Path.Combine(root, "backups") }; // "Installed" is handled by default
+    var opts = new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "backups") }; // "Installed" is handled by default
 
     Eq(0, await Sync.RunAsync(heroic, steam, user, opts), "exit code");
     var collFirst = File.ReadAllText(user.CollectionsPath);
     var hadesId = ShortcutIds.ShortId($"\"{exe}\"", "Hades");
     var fallId = ShortcutIds.ShortId($"\"{exe}\"", "Fall Guys");
-    True(CollectionValue(collFirst, "Epic Games - Installed").Contains(hadesId.ToString()), "Hades in Installed");
-    True(!CollectionValue(collFirst, "Epic Games - Installed").Contains(fallId.ToString()), "Fall Guys not in Installed");
-    True(CollectionValue(collFirst, "Epic Games - Not installed").Contains(fallId.ToString()), "Fall Guys in Not installed");
+    True(CollectionValue(collFirst, "Epic Games").Contains(hadesId.ToString()) && CollectionValue(collFirst, "Epic Games").Contains(fallId.ToString()), "both in Epic Games");
+    Eq("", CollectionValue(collFirst, "Epic Games - Installed"), "no extra collections");
+    Eq("", CollectionValue(collFirst, "Epic Games - Not installed"), "no extra collections");
     True(CollectionValue(collFirst, "Installed").Contains(fallId.ToString()), "Fall Guys excluded from the user's Installed");
+    True(!CollectionValue(collFirst, "Installed").Contains(hadesId.ToString()), "Hades (installed) not excluded");
     var sf = ShortcutsFile.Load(user.ShortcutsPath);
     Eq("Assassins Creed: Valhalla,Fall Guys,Hades", string.Join(",", sf.Entries.Select(e => e.GetString("AppName"))));
     True(Directory.GetFiles(Path.Combine(root, "backups"), "shortcuts.vdf", SearchOption.AllDirectories).Length == 1, "backup made");
@@ -453,7 +454,7 @@ TestAsync("End to end: writes shortcuts + collection, backs up, second run chang
     True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(afterFirst), "second run must not change shortcuts");
     var coll = File.ReadAllText(user.CollectionsPath);
     Eq(collAfterFirst, coll, "second run must not rewrite the collection");
-    Eq(3, System.Text.RegularExpressions.Regex.Matches(coll, "\\[\"user-collections.heroicsync-").Count, "three own collections, no duplicates");
+    Eq(1, System.Text.RegularExpressions.Regex.Matches(coll, "\\[\"user-collections.heroicsync-").Count, "one own collection, no duplicates");
 });
 
 TestAsync("Dry run writes nothing", async () =>
@@ -468,7 +469,7 @@ TestAsync("Dry run writes nothing", async () =>
     var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
     var before = File.ReadAllBytes(user.ShortcutsPath);
     Eq(0, await Sync.RunAsync(HeroicInstall.Locate(exe, heroicData), new SteamInstall(Path.Combine(root, "Steam")), user,
-        new SyncOptions { DryRun = true, BackupRoot = Path.Combine(root, "b") }));
+        new SyncOptions { DryRun = true, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b") }));
     True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(before), "file changed in dry run");
     True(!Directory.Exists(Path.Combine(root, "b")), "backup folder created in dry run");
 });
@@ -478,6 +479,118 @@ Test("Image type sniffing", () =>
     Eq(".png", Artwork.SniffExtension(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0 }));
     Eq(".jpg", Artwork.SniffExtension(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }));
     Eq("", Artwork.SniffExtension(Encoding.ASCII.GetBytes("<html>error</html>")));
+});
+
+// ---------- Steam Store links ----------
+const string GamesDbAbzu = """{"title":{"*":"ABZU"},"game":{"releases":[{"platform_id":"gog","external_id":"1622602219"},{"platform_id":"steam","external_id":"384190"},{"platform_id":"steam","external_id":"steam_384190"}]}}""";
+
+Test("Steam id from GOG GamesDB (ABZU's real answer: 384190) and from an exact Steam Store search match", () =>
+{
+    Eq((uint?)384190u, SteamStore.FromGamesDb(GamesDbAbzu));
+    Eq((uint?)null, SteamStore.FromGamesDb("{}"));
+    var search = """{"total":2,"items":[{"type":"app","name":"The Lord of the Rings: Return to Moria™ - Soundtrack","id":111},{"type":"app","name":"The Lord of the Rings: Return to Moria™","id":2933130}]}""";
+    Eq((uint?)2933130u, SteamStore.FromStoreSearch(search, "The Lord of The Rings: Return to Moria™"), "case, ™ and punctuation ignored; soundtrack not taken");
+    Eq((uint?)null, SteamStore.FromStoreSearch(search, "Return to Moria"), "no partial matches");
+});
+
+TestAsync("Steam id lookup: GamesDB first, store search second, results remembered, outages not remembered", async () =>
+{
+    var stateDir = Directory.CreateTempSubdirectory("store-").FullName;
+    var calls = new List<string>();
+    bool online = true;
+    Task<string?> Fake(string url, CancellationToken _)
+    {
+        calls.Add(url);
+        if (!online) return Task.FromResult<string?>(null);
+        if (url.Contains("gamesdb") && url.EndsWith("/Curry")) return Task.FromResult<string?>(GamesDbAbzu);
+        if (url.Contains("gamesdb")) return Task.FromResult<string?>("{}");
+        if (url.Contains("storesearch") && url.Contains("Hades")) return Task.FromResult<string?>("""{"items":[{"type":"app","name":"Hades","id":1145360}]}""");
+        return Task.FromResult<string?>("""{"items":[]}""");
+    }
+    using (var store = new SteamStore(stateDir, Fake))
+    {
+        Eq((uint?)384190u, await store.ResolveAsync("Curry", "ABZU", default));
+        Eq((uint?)1145360u, await store.ResolveAsync("Min", "Hades", default), "found by title");
+        Eq((uint?)null, await store.ResolveAsync("EpicOnly", "Some Epic Exclusive", default));
+        online = false;
+        Eq((uint?)null, await store.ResolveAsync("Offline", "Whatever", default));
+        store.Save();
+    }
+    calls.Clear(); online = true;
+    using (var store = new SteamStore(stateDir, Fake))
+    {
+        Eq((uint?)384190u, await store.ResolveAsync("Curry", "ABZU", default));
+        Eq((uint?)null, await store.ResolveAsync("EpicOnly", "Some Epic Exclusive", default));
+        Eq(0, calls.Count, "remembered answers need no web lookup");
+        await store.ResolveAsync("Offline", "Whatever", default);
+        True(calls.Count > 0, "a lookup that failed because offline is tried again");
+    }
+});
+
+Test("Steam notes: file name, new note, update, up to date, user's notes kept, unknown files untouched", () =>
+{
+    Eq("notes_shortcut_The_Lord_of_The_Rings__Return_to_Moria_", SteamNotes.FileName("The Lord of The Rings: Return to Moria™"));
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(null, 2933130, 100, out var created));
+    var note = JsonDocument.Parse(created!).RootElement.GetProperty("notes")[0];
+    Eq("Steam Store", note.GetProperty("title").GetString());
+    Eq("[p]Steam Store: [url=\"https://store.steampowered.com/app/2933130/\"]https://store.steampowered.com/app/2933130/[/url][/p]", note.GetProperty("content").GetString());
+    Eq(100L, note.GetProperty("time_created").GetInt64());
+
+    Eq(SteamNotes.Result.UpToDate, SteamNotes.Apply(created, 2933130, 200, out _));
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(created, 1, 300, out var changed), "different Steam id: updated");
+    Eq(1, JsonDocument.Parse(changed!).RootElement.GetProperty("notes").GetArrayLength(), "updated in place");
+
+    var userFile = """{"notes":[{"id":"abc","ordinal":0,"time_created":5,"time_modified":5,"title":"My tips","content":"[p]use the bow[/p]"}]}""";
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(userFile, 2933130, 400, out var merged));
+    var notes = JsonDocument.Parse(merged!).RootElement.GetProperty("notes");
+    Eq(2, notes.GetArrayLength());
+    Eq("My tips", notes[0].GetProperty("title").GetString(), "user's note first and unchanged");
+    Eq("[p]use the bow[/p]", notes[0].GetProperty("content").GetString());
+    Eq(1, notes[1].GetProperty("ordinal").GetInt32());
+
+    Eq(SteamNotes.Result.Unreadable, SteamNotes.Apply("not json", 1, 1, out _));
+    Eq(SteamNotes.Result.Unreadable, SteamNotes.Apply("""{"something":"else"}""", 1, 1, out _));
+});
+
+TestAsync("Sync writes a Steam Store note for each Epic game sold on Steam, and nothing more on the next run", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
+    Directory.CreateDirectory(user.ConfigDir);
+    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
+        ("Curry", "ABZU", false, false, null), ("EpicOnly", "Epic Exclusive", false, false, null)));
+    var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
+    Task<string?> Fake(string url, CancellationToken _) =>
+        Task.FromResult<string?>(url.Contains("gamesdb") && url.EndsWith("/Curry") ? GamesDbAbzu : url.Contains("gamesdb") ? "{}" : """{"items":[]}""");
+    var opts = new SyncOptions { Artwork = false, HttpGet = Fake, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b") };
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    var steam = new SteamInstall(Path.Combine(root, "Steam"));
+
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    var files = Directory.GetFiles(user.NotesDir).Select(Path.GetFileName).ToList();
+    Eq("notes_shortcut_ABZU", string.Join(",", files), "one note, only for the game sold on Steam");
+    var stamp = File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_ABZU"));
+    Thread.Sleep(20);
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    Eq(stamp, File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_ABZU")), "second run: note not rewritten");
+});
+
+Test("Collections: an extra collection from an older version is removed the way Steam records deletions", () =>
+{
+    var c = Collections.Parse(File.ReadAllText(Fixture("user_collections.json")), 1)!;
+    c.SetOwnCollection("Epic Games - Installed", new uint[] { 5u });
+    var c2 = Collections.Parse(c.ToJson(), 2)!;
+    c2.DeleteOwnCollection("Epic Games - Installed");
+    var entry = CollectionEntry(c2.ToJson(), "user-collections.heroicsync-" + Collections.KeyFor("Epic Games - Installed")["heroicsync-".Length..]);
+    True(entry.GetProperty("is_deleted").GetBoolean(), "marked deleted");
+    True(!entry.TryGetProperty("value", out _), "no game list left");
+    var c3 = Collections.Parse(c2.ToJson(), 3)!;
+    c3.DeleteOwnCollection("Epic Games - Installed");
+    c3.DeleteOwnCollection("Never existed");
+    True(!c3.Changed, "deleting twice or deleting nothing changes nothing");
 });
 
 // ---------- run ----------

@@ -30,7 +30,7 @@ public sealed class Artwork : IDisposable
         _state = state;
         _forceDownload = forceDownload;
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.4");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.5");
         Directory.CreateDirectory(gridDir);
     }
 

@@ -3,7 +3,7 @@ using HeroicSteamSync.Heroic;
 using HeroicSteamSync.Steam;
 
 const string Usage = """
-HeroicSteamSync 0.4 - every game in your Epic library (via Heroic) in Steam, installed or not.
+HeroicSteamSync 0.5 - every game in your Epic library (via Heroic) in Steam, installed or not.
 
 Usage:
   HeroicSteamSync [sync] [options]   Add your Epic games to Steam / update them (default command)
@@ -12,13 +12,14 @@ Usage:
 
 Sync options:
   --dry-run                     Show what would change; write nothing
-  --restart-steam               If Steam is open, close it, sync, and start it again
+  --no-restart-steam            If Steam is open, stop instead of closing and restarting it
   --hide-uninstalled-in <name>  Also keep not-installed Epic games out of this collection of yours
                                 (can be repeated). Your dynamic "Installed" collection is always handled.
   --keep-uninstalled-in-installed  Don't touch your "Installed" collection
-  --collection <name>           Base name of the collections (default "Epic Games": also
-                                "Epic Games - Installed" and "Epic Games - Not installed")
-  --no-collection               Don't create or update those collections
+  --collection <name>           Name of the collection with all Epic games (default "Epic Games")
+  --no-collection               Don't create or update that collection
+  --no-store-notes              Don't add the "Steam Store" link note to the games
+  --no-pause                    Don't wait for Enter at the end when started by double-click
   --include-third-party         Also add Epic games that need the EA app or Ubisoft Connect
   --prune                       Remove Epic shortcuts for games no longer in your library
   --no-art                      Don't download library images
@@ -47,12 +48,26 @@ string? Value(string name)
     return v;
 }
 
+bool noPause = argsList.Remove("--no-pause");
+using var log = command == "sync" ? ConsoleLog.Start() : null;
+int exitCode = await RunAsync();
+if (command is "sync" or "list" && !noPause && ConsoleLog.StartedByDoubleClick())
+{
+    Console.WriteLine(log is null ? "\nPress Enter to close." : $"\nLog saved to {log.Path}. Press Enter to close.");
+    Console.ReadLine();
+}
+return exitCode;
+
+async Task<int> RunAsync()
+{
 try
 {
     if (command is "help" or "-h" or "--help" || Flag("--help") || Flag("-h")) { Console.WriteLine(Usage); return 0; }
 
     bool dryRun = Flag("--dry-run");
-    bool restart = Flag("--restart-steam");
+    Flag("--restart-steam"); // still accepted: restarting Steam is now the default
+    bool noRestart = Flag("--no-restart-steam");
+    bool noNotes = Flag("--no-store-notes");
     bool thirdParty = Flag("--include-third-party");
     bool prune = Flag("--prune");
     bool noArt = Flag("--no-art");
@@ -101,7 +116,8 @@ try
     var options = new SyncOptions
     {
         DryRun = dryRun,
-        RestartSteam = restart,
+        RestartSteam = !noRestart,
+        StoreNotes = !noNotes,
         IncludeThirdParty = thirdParty,
         Prune = prune,
         Artwork = !noArt,
@@ -119,6 +135,8 @@ catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundExcep
     Console.Error.WriteLine($"Error: {ex.Message}");
     if (command == "play") { Console.Error.WriteLine("\nPress Enter to close."); Console.ReadLine(); }
     return 1;
+}
+
 }
 
 static void WarnIfTemporaryLocation(ShortcutTarget target)
