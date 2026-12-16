@@ -10,7 +10,7 @@ public sealed class SyncOptions
     public bool DryRun { get; init; }
     /// <summary>On by default: if Steam is open, close it cleanly, sync, and start it again.</summary>
     public bool RestartSteam { get; init; } = true;
-    /// <summary>On by default: a note with the Steam Store link on every game that is also sold on Steam.</summary>
+    /// <summary>On by default: a note with the Steam Store link on every synced game (a store search when it isn't found).</summary>
     public bool StoreNotes { get; init; } = true;
     /// <summary>Tests replace the web lookups (GOG GamesDB, Steam Store search, Steam Web API) with this.</summary>
     internal Func<string, CancellationToken, Task<string?>>? HttpGet { get; init; }
@@ -495,28 +495,31 @@ public static class Sync
     }
 
     /// <summary>
-    /// Adds a "Steam Store" note with the store link to every synced game that is also sold on Steam.
+    /// Adds a "Steam Store" note to every synced game: the link to its Steam Store page when the game is sold on
+    /// Steam, otherwise a link to the Steam Store search for its title (replaced by the page link once it's found).
     /// Notes are separate files, so they are written whether or not anything else changed.
     /// </summary>
     private static void WriteStoreNotes(SteamUser user, List<(KvNode Entry, LibraryGame Game)> synced, IReadOnlyDictionary<string, uint> steamIds)
     {
         Directory.CreateDirectory(user.NotesDir);
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        int written = 0, upToDate = 0, skipped = 0, notOnSteam = 0;
+        int written = 0, upToDate = 0, skipped = 0, searchLinks = 0;
         foreach (var (entry, game) in synced.OrderBy(x => x.Entry.GetString("AppName"), StringComparer.OrdinalIgnoreCase))
         {
-            if (!steamIds.TryGetValue(game.Id, out var appId)) { notOnSteam++; continue; }
+            string content;
+            if (steamIds.TryGetValue(game.Id, out var appId)) content = SteamNotes.Content(appId);
+            else { content = SteamNotes.SearchContent(game.Title); searchLinks++; }
             var name = entry.GetString("AppName");
             var path = Path.Combine(user.NotesDir, SteamNotes.FileName(name));
             string? existing = File.Exists(path) ? File.ReadAllText(path) : null;
-            switch (SteamNotes.Apply(existing, appId, now, out var json))
+            switch (SteamNotes.Apply(existing, content, now, out var json))
             {
                 case SteamNotes.Result.Write: WriteAtomic(path, System.Text.Encoding.UTF8.GetBytes(json!)); written++; break;
                 case SteamNotes.Result.UpToDate: upToDate++; break;
                 default: skipped++; Console.Error.WriteLine($"  ! notes file for \"{name}\" has an unknown format; left alone"); break;
             }
         }
-        Console.WriteLine($"Steam Store notes: {written} written, {upToDate} already up to date, {notOnSteam} games not sold on Steam" +
+        Console.WriteLine($"Steam Store notes: {written} written, {upToDate} already up to date, {searchLinks} not found on Steam (link to the Steam Store search)" +
                           (skipped > 0 ? $", {skipped} skipped (unreadable notes file)." : "."));
     }
 

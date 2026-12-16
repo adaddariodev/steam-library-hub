@@ -41,7 +41,7 @@ Wrote ...\shortcuts.vdf (backup in ...\HeroicSteamSync\backups\20261211-101500).
 Images: 4 written, 648 already up to date, 0 kept (changed by you in Steam), 0 failed.
 "Installed": 151 not-installed Epic games kept out, 12 installed ones in.
 Collections updated.
-Steam Store notes: 1 written, 139 already up to date, 23 games not sold on Steam.
+Steam Store notes: 1 written, 162 already up to date, 23 not found on Steam (link to the Steam Store search).
 Starting Steam again...
 Done.
 ```
@@ -239,17 +239,27 @@ Collections are written to Steam's local collections file, which Steam then sync
 ## Steam Store notes
 
 Steam has no "store page" field for non-Steam games, so the link goes into the game's **Notes** panel (right side
-of the game's page). For every Epic game that is also sold on Steam, the tool adds one note:
+of the game's page). Every synced game gets one note. For a game that is also sold on Steam, it links to its store
+page:
 
 ```text
 Steam Store
 Steam Store: https://store.steampowered.com/app/384190/
 ```
 
+For a game whose Steam version wasn't found (an Epic exclusive, or a title spelled differently on Steam), it links
+to the Steam Store search for the game's title instead, and the next sync that finds the game replaces it with the
+store page link:
+
+```text
+Steam Store
+Steam Store search: https://store.steampowered.com/search/?term=Epic%20Exclusive
+```
+
 - **Finding the Steam version:** first GOG's public GamesDB, which links each Epic game to its other store
   releases (the lookup Heroic uses: `gamesdb.gog.com/platforms/epic/external_releases/<Epic id>`). If it doesn't
   know the game, the Steam Store search by title, accepted only on an exact match (case, punctuation and ™/®
-  ignored). Epic exclusives simply get no note.
+  ignored). Ubisoft Connect and EA app games use the title search only.
 - **Remembered:** results are saved in `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json`, so later syncs don't look
   them up again. "Not on Steam" is checked again after 30 days; a lookup that failed because you were offline is
   tried again on the next sync.

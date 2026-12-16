@@ -79,8 +79,8 @@
     timestamp and version change. Only changed entries are rewritten; all
     other entries stay byte-for-byte. Unchanged collections aren't rewritten, so a sync with nothing new
     doesn't need to close Steam.
-11. **Steam Store notes:** look up the Steam app of every Epic game (see [Steam Store notes](user-guide.md#steam-store-notes)) and
-    add or update the "Steam Store" note in its notes file.
+11. **Steam Store notes:** look up the Steam app of every synced game (see [Steam Store notes](user-guide.md#steam-store-notes)) and
+    add or update the "Steam Store" note in its notes file: the store page link, or a store search when it isn't found.
 12. **Start Steam** again if it was closed by the tool.
 
 ## What a shortcut contains

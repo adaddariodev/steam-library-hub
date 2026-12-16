@@ -38,7 +38,8 @@ One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
 - ▶️ **Play from Steam** with the Steam overlay, Steam Input and "Playing" status for your friends.
 - 🗂️ **Tidy collections:** an **Epic Games** collection, and your **Installed** collection kept accurate
   (Steam counts every non-Steam game as installed; this tool fixes that).
-- 🔗 **Steam Store notes:** every Epic game that is also sold on Steam gets a note with its Steam Store link.
+- 🔗 **Steam Store notes:** every synced game gets a note with its Steam Store link (or a Steam Store search when
+  the game isn't found on Steam).
 - 🧩 **Ubisoft Connect and EA app:** their installed games are added too, started through their own launcher.
 - 🧭 **A short menu** asks which launchers to sync and whether to skip games you already own on Steam.
 - ♻️ **Safe to re-run:** every sync is a full, idempotent sync. Steam is closed cleanly and restarted,
@@ -98,8 +99,8 @@ From a terminal you can also preview first:
 ```
 
 Steam then shows all your Epic games under **Library → Collections → Epic Games**, your **Installed** collection
-contains only the Epic games that are really installed, and the games sold on Steam have a **Steam Store** note
-on their page.
+contains only the Epic games that are really installed, and every game has a **Steam Store** note with a link to
+its Steam Store page on its page.
 
 > **Your "Installed" collection.** Steam counts every non-Steam game as installed, so a dynamic collection with the
 > *installed* filter would list all your Epic games. On every sync the tool takes the not-installed ones out of it,

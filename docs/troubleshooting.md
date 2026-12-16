@@ -10,7 +10,7 @@
 | `Heroic.exe not found` | Pass `--heroic-exe "C:\Program Files\Heroic\Heroic.exe"` (your path) |
 | `Steam is running...` (exit code 2) | Close Steam, or run without `--no-restart-steam` |
 | Nothing seems to change | Read `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`: it has the output of the last sync |
-| A game sold on Steam has no Steam Store note | Check the log line `Steam Store notes:`. If the game is counted as "not sold on Steam", its Epic title may differ from the Steam one |
+| A game sold on Steam has a "Steam Store search" note instead of its store page | Its title in the launcher differs from the one on Steam, so the exact-title lookup missed it. The search link still finds it in one click |
 | `Several Steam users found` | Add `--user <folder name under Steam\userdata>` |
 | New Epic games are missing | Open Heroic so its library refreshes, close it, sync again |
 | A game installed from Steam is missing from *Installed* | Run the sync (Steam can't be edited while it runs) |
