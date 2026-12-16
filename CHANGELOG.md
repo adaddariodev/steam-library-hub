@@ -1,0 +1,74 @@
+# Changelog
+
+All notable changes to HeroicSteamSync are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). The version number lives only in
+`src/HeroicSteamSync/HeroicSteamSync.csproj`.
+
+## [Unreleased]
+
+### Changed
+- Repository prepared for public release: documentation split into `docs/`, anonymized test fixtures,
+  contributing guide, security policy, issue and pull request templates, and a CI workflow for pull requests.
+
+## [0.6.0] - 2026-12-16
+
+### Added
+- A **sync menu** before every sync started by hand: pick Ubisoft Connect, the EA app, Epic Games or all of them,
+  then choose between one copy of each game (skipping games you own on Steam) or every copy.
+  Answers are remembered in `settings.json`; `--sources`, `--one-copy`, `--all-copies` and `--no-menu` answer it
+  from the command line.
+- **Ubisoft Connect and EA app** games installed on the PC are added, and started through their launcher with
+  `uplay://` and `origin2://` links while the tool keeps Steam's "Playing" status.
+- Epic games run by Ubisoft Connect or the EA app open their launcher through `legendary --ubisoft` / `--origin`.
+- Steam ownership is read from `localconfig.vdf` and `libraryfolders.vdf`, or from the Steam Web API with a key.
+- When two launchers have the same game, the second copy is named with its store, so Steam ids don't collide.
+
+### Changed
+- Apps in the Epic library (such as Discord) are left out, and shortcuts an earlier sync made for them are removed.
+  `--include-apps` keeps them.
+- The version shown in the usage text, the log and the User-Agent comes from the csproj only.
+
+### Fixed
+- Steam is started again even when a sync step fails after Steam was closed.
+- The Ctrl+C handler of the installer is removed on every exit path.
+
+## [0.5.0] - 2026-12-13
+
+### Added
+- **Steam Store notes:** every Epic game also sold on Steam gets a note with its Steam Store link (found through
+  GOG GamesDB, then an exact Steam Store search; results cached). Your own notes are kept.
+- CI runs the published exe end to end on Windows.
+
+### Changed
+- Steam is closed cleanly and restarted by default, so a plain double-click syncs. The window waits for Enter and
+  the output is saved to `last-sync.log`.
+- Only the "Epic Games" collection is kept; the "Installed" / "Not installed" collections from 0.2–0.4 are removed.
+
+## [0.4.0] - 2026-12-12
+
+### Changed
+- Every run is a full sync: games already in Steam get their current Epic title, program, folder, launch options,
+  overlay and controller switches re-applied. Hidden flags, last played time and other fields stay.
+- Images are checked on every run: missing or outdated ones are downloaded, ones you replaced in Steam are kept.
+  `--redownload-images` forces a fresh download.
+
+## [0.3.0] - 2026-12-11
+
+### Added
+- Not-installed Epic games are kept out of your dynamic "Installed" collection, and come back once installed.
+  `--keep-uninstalled-in-installed` opts out; `--hide-uninstalled-in` applies the same to other collections.
+
+## [0.2.1] - 2026-12-11
+
+### Changed
+- Releases: only the two newest are kept, and builds are no longer stored as Actions artifacts.
+
+## [0.2.0] - 2026-12-11
+
+### Added
+- First release: every game in the Epic library (through Heroic) is added to Steam, not-installed games can be
+  installed from Steam with Heroic's `legendary.exe`, and a GitHub Actions workflow builds, tests and releases.
+
+[Unreleased]: https://github.com/adaddariodev/sync-games-to-Steam/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/adaddariodev/sync-games-to-Steam/releases/tag/v0.6.0

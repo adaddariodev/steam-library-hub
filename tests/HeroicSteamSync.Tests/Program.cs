@@ -55,17 +55,17 @@ Test("Signed vdf appid round-trips to the unsigned grid id", () =>
     True(ShortcutIds.VdfAppId("\"x.exe\"", "Game") < 0, "stored appid should be negative (high bit set)");
 });
 
-// ---------- Binary VDF against the user's real file ----------
-Test("Real shortcuts.vdf: parse + serialize is byte-identical", () =>
+// ---------- Binary VDF against a file written by Steam ----------
+Test("Steam-written shortcuts.vdf: parse + serialize is byte-identical", () =>
 {
-    var bytes = File.ReadAllBytes(Fixture("user_shortcuts.vdf"));
+    var bytes = File.ReadAllBytes(Fixture("shortcuts.vdf"));
     var file = BinaryVdf.Parse(bytes);
     True(BinaryVdf.Serialize(file).AsSpan().SequenceEqual(bytes), "round-trip differs");
 });
 
-Test("Real shortcuts.vdf: existing entry is read correctly", () =>
+Test("Steam-written shortcuts.vdf: existing entry is read correctly", () =>
 {
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
     Eq(1, sf.Entries.Count, "entries");
     var e = sf.Entries[0];
     Eq("Assassins Creed: Valhalla", e.GetString("AppName"));
@@ -76,9 +76,9 @@ Test("Real shortcuts.vdf: existing entry is read correctly", () =>
 
 Test("Adding an entry keeps the existing one byte-for-byte", () =>
 {
-    var original = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var original = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
     var before = EntryBytes(original.Entries[0]);
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
     sf.Add(ShortcutsFile.NewEntry("Fall Guys", $"\"{HeroicExe}\"", "\"dir\"", HeroicInstall.LaunchOptionsFor("0a2d9f6403244d12969e11da6713137b"), "", 0));
     var reparsed = ShortcutsFile.Load(WriteTemp(sf.Serialize()));
     Eq(2, reparsed.Entries.Count);
@@ -127,7 +127,7 @@ Test("Plan: adds owned + uninstalled games, skips DLC, third-party and existing"
         ("dlc1", "Hades Soundtrack", false, true, null),
         ("anno", "Anno 1800", false, false, "ubisoftconnect"),
         ("control", "Control", true, false, null)));
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
     sf.Add(ShortcutsFile.NewEntry("Hades", "\"other.exe\"", "\"d\"", HeroicInstall.LaunchOptionsFor("hades"), "", 0));
     sf.Add(ShortcutsFile.NewEntry("Control (EGS)", "\"com.epicgames.launcher://apps/ns%3Aid%3Acontrol?action=launch&silent=true\"", "\"d\"", "", "", 0));
     var epicOnly = Sync.Plan(Lib(lib), sf, new SyncOptions { Sources = new HashSet<GameSource> { GameSource.Epic } }, heroicTarget);
@@ -143,14 +143,14 @@ Test("Plan: adds owned + uninstalled games, skips DLC, third-party and existing"
 Test("Plan: prune removes only Heroic Epic shortcuts not in the library", () =>
 {
     var lib = HeroicInstall.ParseLibrary(HeroicLibraryJson(("hades", "Hades", true, false, null)));
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
     sf.Add(ShortcutsFile.NewEntry("Gone", "\"h.exe\"", "\"d\"", HeroicInstall.LaunchOptionsFor("gone"), "", 0));
     Eq(0, Sync.Plan(Lib(lib), sf, new SyncOptions(), heroicTarget).ToRemove.Count, "no prune by default");
     var plan = Sync.Plan(Lib(lib), sf, new SyncOptions { Prune = true }, heroicTarget);
     Eq("Gone", string.Join(",", plan.ToRemove.Select(e => e.Entry.GetString("AppName"))));
 });
 
-// ---------- Collections against the user's real files ----------
+// ---------- Collections against Steam's real file format (anonymized sample) ----------
 string CollectionValue(string json, string name)
 {
     using var d = JsonDocument.Parse(json);
@@ -173,7 +173,7 @@ JsonElement CollectionEntry(string json, string fullKey)
 
 Test("Collections: adds ours with a version, leaves every other entry untouched, replaces on re-run", () =>
 {
-    var original = File.ReadAllText(Fixture("user_collections.json"));
+    var original = File.ReadAllText(Fixture("collections.json"));
     var c1 = Collections.Parse(original, 1800000000)!;
     c1.SetOwnCollection("Epic Games", new uint[] { 3847710549u });
     var once = c1.ToJson();
@@ -193,16 +193,16 @@ Test("Collections: adds ours with a version, leaves every other entry untouched,
 
 Test("Collections: unchanged content is not rewritten", () =>
 {
-    var c1 = Collections.Parse(File.ReadAllText(Fixture("user_collections.json")), 1)!;
+    var c1 = Collections.Parse(File.ReadAllText(Fixture("collections.json")), 1)!;
     c1.SetOwnCollection("Epic Games", new uint[] { 5u, 6u });
     var c2 = Collections.Parse(c1.ToJson(), 2)!;
     c2.SetOwnCollection("Epic Games", new uint[] { 6u, 5u });
     True(!c2.Changed, "same games in another order must not count as a change");
 });
 
-Test("Collections: fixes the collection Steam emptied on the real library (in place, same position)", () =>
+Test("Collections: fixes the collection Steam emptied in a synced library (in place, same position)", () =>
 {
-    var json = File.ReadAllText(Fixture("user_collections_synced.json"));
+    var json = File.ReadAllText(Fixture("collections_synced.json"));
     True(CollectionValue(json, "Epic Games").Contains("\"added\":[]"), "fixture: Steam emptied it");
     var c = Collections.Parse(json, 1800000000)!;
     c.SetOwnCollection("Epic Games", new uint[] { 3150747864u });
@@ -215,7 +215,7 @@ Test("Collections: fixes the collection Steam emptied on the real library (in pl
 
 Test("Collections: hide not-installed games from the user's dynamic \"Installed\" collection", () =>
 {
-    var json = File.ReadAllText(Fixture("user_collections_synced.json"));
+    var json = File.ReadAllText(Fixture("collections_synced.json"));
     var original = JsonDocument.Parse(CollectionValue(json, "Installed")).RootElement;
     var originalRemoved = original.GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).ToList();
     var filter = original.GetProperty("filterSpec").GetRawText();
@@ -242,7 +242,7 @@ Test("Collections: hide not-installed games from the user's dynamic \"Installed\
 
 Test("Collections: the user's own collection keeps its other fields; only value, timestamp and version change", () =>
 {
-    var json = File.ReadAllText(Fixture("user_collections_synced.json"));
+    var json = File.ReadAllText(Fixture("collections_synced.json"));
     var before = CollectionEntry(json, "user-collections.uc-CBfMs2jZAet6");
     var c = Collections.Parse(json, 1800000000)!;
     c.SetExclusions("Installed", new uint[] { 3150747864u }, new uint[] { 3150747864u }, dynamicOnly: true);
@@ -259,8 +259,8 @@ TestAsync("Default sync keeps not-installed Epic games out of the dynamic \"Inst
     var root = Directory.CreateTempSubdirectory("hss-").FullName;
     var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
     Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
-    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
-    File.Copy(Fixture("user_collections_synced.json"), user.CollectionsPath);
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("collections_synced.json"), user.CollectionsPath);
     var heroicData = Path.Combine(root, "heroic");
     Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
     File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
@@ -299,18 +299,18 @@ TestAsync("Default sync keeps not-installed Epic games out of the dynamic \"Inst
     Eq(CollectionValue(before, "Installed"), CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed"), "opt-out leaves Installed alone");
 });
 
-// ---------- Retargeting the user's real 163 Heroic shortcuts ----------
-Test("Real synced library: retargets all Heroic shortcuts to this tool, ids follow, Heroic still recognises them", () =>
+// ---------- Retargeting a library synced by Heroic's "Add to Steam" (24 shortcuts) ----------
+Test("Synced library: retargets all Heroic shortcuts to this tool, ids follow, Heroic still recognises them", () =>
 {
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts_synced.vdf"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts_synced.vdf"));
     var heroicOnes = sf.Entries.Where(e => HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions")) is not null).ToList();
-    Eq(163, heroicOnes.Count, "fixture");
+    Eq(24, heroicOnes.Count, "fixture");
     var lib = heroicOnes.Select(e => new EpicGame(HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!,
         e.GetString("AppName"), false, false, null, null, null, null)).ToList();
 
     var plan = Sync.Plan(Lib(lib), sf, new SyncOptions(), selfTarget);
     Eq(0, plan.ToAdd.Count, "nothing new");
-    Eq(163, plan.ToUpdate.Count, "all move to the tool");
+    Eq(24, plan.ToUpdate.Count, "all move to the tool");
 
     var e0 = plan.ToUpdate[0].Entry;
     var app = HeroicInstall.AppNameFromHeroicShortcut(e0.GetString("LaunchOptions"))!;
@@ -327,12 +327,12 @@ Test("Real synced library: retargets all Heroic shortcuts to this tool, ids foll
         ShortcutsFile.Refresh(e, g.Title, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(g.Key));
     Eq(0, Sync.Plan(Lib(lib), sf, new SyncOptions(), selfTarget).ToUpdate.Count, "idempotent");
     var reparsed = ShortcutsFile.Load(WriteTemp(sf.Serialize()));
-    Eq(164, reparsed.Entries.Count, "all entries survive a write");
+    Eq(25, reparsed.Entries.Count, "all entries survive a write");
 });
 
 Test("Re-sync re-applies everything: new Epic title, switched-off overlay, other program", () =>
 {
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
     var e = ShortcutsFile.NewEntry("Old Title", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("hades"), "", 0);
     e.Get("AllowOverlay")!.NumberValue = 0;
     e.Get("IsHidden")!.NumberValue = 1;      // the user's choice: must survive
@@ -426,8 +426,8 @@ TestAsync("End to end: writes shortcuts + collection, backs up, second run chang
     var steamRoot = Path.Combine(root, "Steam");
     var user = new SteamUser("12345678", Path.Combine(steamRoot, "userdata", "12345678"));
     Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
-    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
-    File.Copy(Fixture("user_collections.json"), user.CollectionsPath);
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("collections.json"), user.CollectionsPath);
     var heroicData = Path.Combine(root, "heroic");
     Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
     File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
@@ -468,7 +468,7 @@ TestAsync("Dry run writes nothing", async () =>
     var root = Directory.CreateTempSubdirectory("hss-").FullName;
     var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
     Directory.CreateDirectory(user.ConfigDir);
-    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
     var heroicData = Path.Combine(root, "heroic");
     Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
     File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(("a", "A", false, false, null)));
@@ -563,7 +563,7 @@ TestAsync("Sync writes a Steam Store note for each Epic game sold on Steam, and 
     var root = Directory.CreateTempSubdirectory("hss-").FullName;
     var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
     Directory.CreateDirectory(user.ConfigDir);
-    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
     var heroicData = Path.Combine(root, "heroic");
     Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
     File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
@@ -586,7 +586,7 @@ TestAsync("Sync writes a Steam Store note for each Epic game sold on Steam, and 
 
 Test("Collections: an extra collection from an older version is removed the way Steam records deletions", () =>
 {
-    var c = Collections.Parse(File.ReadAllText(Fixture("user_collections.json")), 1)!;
+    var c = Collections.Parse(File.ReadAllText(Fixture("collections.json")), 1)!;
     c.SetOwnCollection("Epic Games - Installed", new uint[] { 5u });
     var c2 = Collections.Parse(c.ToJson(), 2)!;
     c2.DeleteOwnCollection("Epic Games - Installed");
@@ -607,7 +607,7 @@ LibraryGame Ea(string ids, string title) => new(GameSource.EA, ids, title, true,
 
 Test("Epic metadata: Discord is an app (software, no games category); games and Ubisoft game ids are read", () =>
 {
-    // Category lists as in the user's real Legendary metadata (Discord, a normal game, Skull and Bones).
+    // Category lists as in real Legendary metadata (Discord, a normal game, Skull and Bones).
     var discord = EpicMetadata.Parse("""{"app_name":"6fbbc765b38c4f2ea3d9a9caa620bae7","metadata":{"categories":[{"path":"applications"},{"path":"public"},{"path":"software"}],"customAttributes":{"FolderName":{"type":"STRING","value":"Discord"}}}}""")!;
     True(discord.IsApp, "Discord is an app");
     var game = EpicMetadata.Parse("""{"metadata":{"categories":[{"path":"applications"},{"path":"games"}]}}""")!;
@@ -622,7 +622,7 @@ Test("Apps are left out, and an app the old version added (Discord) is removed",
 {
     var raw = HeroicInstall.ParseLibrary(HeroicLibraryJson(("discord", "Discord", false, false, null), ("hades", "Hades", true, false, null)));
     var lib = EpicLibrary.FromHeroic(raw, null, a => a == "discord" ? new EpicMetadata(new[] { "applications", "public", "software" }, null) : null, _ => null);
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
     var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
     Eq("Hades", string.Join(",", plan.ToAdd.Select(g => g.Title)));
     True(plan.Skipped.Any(s => s.Game.Title == "Discord" && s.Reason.StartsWith("an app")), "Discord skipped as an app");
@@ -648,7 +648,7 @@ Test("Shortcut identity: Epic, Ubisoft Connect and EA app links made by the tool
 
 Test("Ubisoft Connect: the user's own Valhalla shortcut (to the game folder) counts as already in Steam", () =>
 {
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf")); // the user's real file: a hand-made Valhalla shortcut
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf")); // a hand-made Valhalla shortcut, as Steam wrote it
     var lib = new List<LibraryGame> { Ubi("13504", "Assassin's Creed Valhalla", ValhallaDir), Ubi("4", "Far Cry 3", @"D:\Ubisoft\games\Far Cry 3") };
     var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
     Eq("Far Cry 3", string.Join(",", plan.ToAdd.Select(g => g.Title)));
@@ -677,7 +677,7 @@ Test("Every copy: the same game from two launchers gets two shortcuts, the secon
 
 Test("One copy: games you have on Steam are left out (and removed if synced before); one copy across launchers", () =>
 {
-    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf")); // contains the hand-made Valhalla shortcut
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf")); // contains the hand-made Valhalla shortcut
     var epic = Lib(HeroicInstall.ParseLibrary(HeroicLibraryJson(
         ("Curry", "ABZU", false, false, null), ("Kinglet", "Far Cry 3", false, false, null),
         ("Avocado", "Assassin's Creed® Valhalla", false, false, null), ("Owned", "Hades", true, false, null))));
@@ -800,8 +800,8 @@ TestAsync("End to end with Ubisoft Connect: added through the tool, not in the E
     var root = Directory.CreateTempSubdirectory("hss-").FullName;
     var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
     Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
-    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
-    File.Copy(Fixture("user_collections_synced.json"), user.CollectionsPath);
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("collections_synced.json"), user.CollectionsPath);
     var heroicData = Path.Combine(root, "heroic");
     Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
     File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(

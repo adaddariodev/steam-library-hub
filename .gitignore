@@ -1,3 +1,24 @@
+# Build output
 bin/
 obj/
+publish/
+artifacts/
+*.exe
+
+# Test results
+TestResults/
+*.trx
+
+# IDEs and editors
+.vs/
+.vscode/
+.idea/
 *.user
+*.suo
+*.userprefs
+*.DotSettings.user
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
