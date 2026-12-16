@@ -26,7 +26,7 @@ Install and play them from Steam, without the Epic Games Launcher.
 installed or not, and lets you install and play those games from Steam. It uses
 [Heroic Games Launcher](https://heroicgameslauncher.com) (open source, with
 [Legendary](https://github.com/legendary-gl/legendary) inside) as the only Epic component on your PC.
-It also adds the games installed with **Ubisoft Connect** and the **EA app**.
+It also adds the games you own on **Ubisoft Connect** and the **EA app**.
 
 One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
 
@@ -36,11 +36,12 @@ One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
 - ⬇️ **Install from Steam:** press **Play** on a game you haven't installed and it downloads in a console window,
   with a progress bar, installs the prerequisites and starts the game.
 - ▶️ **Play from Steam** with the Steam overlay, Steam Input and "Playing" status for your friends.
-- 🗂️ **Tidy collections:** an **Epic Games** collection, and your **Installed** collection kept accurate
+- 🗂️ **Tidy collections:** **Epic Games**, **Ubisoft** and **EA** collections, and your **Installed** collection kept accurate
   (Steam counts every non-Steam game as installed; this tool fixes that).
 - 🔗 **Steam Store notes:** every synced game gets a note with its Steam Store link (or a Steam Store search when
   the game isn't found on Steam).
-- 🧩 **Ubisoft Connect and EA app:** their installed games are added too, started through their own launcher.
+- 🧩 **Ubisoft Connect and EA app:** all the games you own there are added too, installed or not, and started
+  through their own launcher.
 - 🧭 **A short menu** asks which launchers to sync and whether to skip games you already own on Steam.
 - ♻️ **Safe to re-run:** every sync is a full, idempotent sync. Steam is closed cleanly and restarted,
   `shortcuts.vdf` is backed up before every write, and your own changes (hidden games, custom artwork, your
@@ -53,8 +54,8 @@ One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
 | All your Epic games in the Steam library, with artwork | Hours and achievements on your **Steam profile**: Steam records those only for games you own on Steam |
 | Install an Epic game by pressing Play in Steam | Downloads shown inside Steam's own download page: the progress is in a console window |
 | Play from Steam, with "Playing" status for your friends | Steam's built-in installed filter (left panel): Steam shows every non-Steam game as installed there (your **Installed** collection is kept accurate instead, see [the user guide](docs/user-guide.md#installed-or-not-how-it-appears-in-steam)) |
-| An "Epic Games" collection, and your "Installed" collection kept accurate | Ubisoft Connect or EA app games you own but haven't installed (those launchers keep that list on their servers; only installed ones are found) |
-| Ubisoft Connect and EA app games installed on this PC, started through their launcher | A PC without those launchers: their games still need them to run |
+| "Epic Games", "Ubisoft" and "EA" collections, and your "Installed" collection kept accurate | Ubisoft Connect and EA app downloads in the console window: their own launcher installs their games |
+| All your Ubisoft Connect and EA app games, started through their launcher | A PC without those launchers: their games still need them to run |
 | No Epic Games Launcher | A PC without Heroic: Heroic stays installed as the Epic sign-in and download engine |
 
 ## Quick start

@@ -19,14 +19,14 @@ HeroicSteamSync --help
 | `--hide-uninstalled-in <name>` | Also keep not-installed Epic games out of your collection `<name>` (repeatable). Your dynamic `Installed` collection is always handled |
 | `--keep-uninstalled-in-installed` | Don't touch your `Installed` collection |
 | `--collection <name>` | Name of the collection with all Epic games (default `Epic Games`) |
-| `--no-collection` | Don't create or update that collection |
+| `--no-collection` | Don't create or update the "Epic Games", "Ubisoft" and "EA" collections |
 | `--sources <list>` | Which launchers: `epic`, `ubisoft`, `ea` or `all`, comma separated (menu choices 3, 1, 2, 4) |
 | `--one-copy` | Only games you don't have on Steam, one copy of each game (menu choice 1) |
 | `--all-copies` | Every copy from every launcher (menu choice 2) |
 | `--steam-api-key <key>` | Check your whole Steam library for `--one-copy`; saved. `""` removes it |
 | `--no-menu` | Don't ask; use the last answers |
 | `--include-apps` | Also add apps from your Epic library (Discord, ...) |
-| `--prune` | Remove shortcuts of Epic games no longer in your library and of Ubisoft Connect / EA app games no longer installed (picked launchers only) |
+| `--prune` | Remove shortcuts of games no longer in your libraries (picked launchers only; nothing is removed for a launcher whose library can't be read) |
 | `--no-art` | Don't download or check images |
 | `--redownload-images` | Download every image again, even unchanged ones (images you replaced in Steam are still kept) |
 | `--direct-heroic` | Point Epic shortcuts straight at Heroic (`Heroic.exe --no-gui heroic://...`), like Heroic's own "Add to Steam". No install from Steam and no background tracking |

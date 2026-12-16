@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>HeroicSteamSync</AssemblyName>
     <RootNamespace>HeroicSteamSync</RootNamespace>
-    <Version>0.6.0</Version>
+    <Version>0.7.0</Version>
     <Product>Steam Library Hub</Product>
     <Description>Puts your Epic Games (through Heroic), Ubisoft Connect and EA app games in your Steam library, and installs and plays them from Steam.</Description>
     <Copyright>Copyright (c) 2026 HeroicSteamSync contributors</Copyright>
