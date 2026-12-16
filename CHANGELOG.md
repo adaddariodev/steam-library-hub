@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to HeroicSteamSync are listed here. The format follows
+All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). The version number lives only in
 `src/HeroicSteamSync/HeroicSteamSync.csproj`.
@@ -8,6 +8,8 @@ All notable changes to HeroicSteamSync are listed here. The format follows
 ## [Unreleased]
 
 ### Changed
+- The project is now called **Steam Library Hub** (SLH), with a new logo. The program is still `HeroicSteamSync.exe`,
+  so the Steam shortcuts you already synced keep working.
 - Repository prepared for public release: documentation split into `docs/`, anonymized test fixtures,
   contributing guide, security policy, issue and pull request templates, and a CI workflow for pull requests.
 
@@ -70,5 +72,5 @@ All notable changes to HeroicSteamSync are listed here. The format follows
 - First release: every game in the Epic library (through Heroic) is added to Steam, not-installed games can be
   installed from Steam with Heroic's `legendary.exe`, and a GitHub Actions workflow builds, tests and releases.
 
-[Unreleased]: https://github.com/adaddariodev/sync-games-to-Steam/compare/v0.6.0...HEAD
-[0.6.0]: https://github.com/adaddariodev/sync-games-to-Steam/releases/tag/v0.6.0
+[Unreleased]: https://github.com/adaddariodev/steam-library-hub/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/adaddariodev/steam-library-hub/releases/tag/v0.6.0

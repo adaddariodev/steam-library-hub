@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="t">
+  <title id="t">Steam Library Hub</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0E1A2B"/>
+      <stop offset="1" stop-color="#1B2F4D"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5EE7FF"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7CF0FF"/>
+      <stop offset="1" stop-color="#2F6BFF"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#BFEFFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="320" rx="36" fill="url(#bg)"/>
+  <g transform="translate(56 32) scale(0.5)">
+    <g stroke="url(#accent)" stroke-width="18" stroke-linecap="round" opacity="0.9">
+      <line x1="256" y1="256" x2="256" y2="104"/>
+      <line x1="256" y1="256" x2="124" y2="332"/>
+      <line x1="256" y1="256" x2="388" y2="332"/>
+    </g>
+    <g fill="#0E1A2B" stroke="url(#accent)" stroke-width="14">
+      <rect x="220" y="62" width="72" height="72" rx="18"/>
+      <rect x="86" y="296" width="72" height="72" rx="18"/>
+      <rect x="352" y="296" width="72" height="72" rx="18"/>
+    </g>
+    <g fill="#5EE7FF">
+      <circle cx="256" cy="98" r="10"/>
+      <circle cx="122" cy="332" r="10"/>
+      <circle cx="388" cy="332" r="10"/>
+    </g>
+    <circle cx="256" cy="256" r="88" fill="url(#core)"/>
+    <path d="M236 214 L298 256 L236 298 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round"/>
+    <rect x="150" y="414" width="212" height="18" rx="9" fill="url(#accent)" opacity="0.85"/>
+  </g>
+  <g font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif">
+    <text x="360" y="150" font-size="84" font-weight="700" fill="url(#word)" letter-spacing="-1">Steam Library Hub</text>
+    <text x="364" y="208" font-size="30" fill="#9FB4D1">Epic Games · Ubisoft Connect · EA app  →  one Steam library</text>
+    <g transform="translate(364 236)">
+      <rect width="86" height="34" rx="17" fill="none" stroke="url(#accent)" stroke-width="2"/>
+      <text x="43" y="24" font-size="20" font-weight="700" fill="#5EE7FF" text-anchor="middle">SLH</text>
+    </g>
+  </g>
+</svg>

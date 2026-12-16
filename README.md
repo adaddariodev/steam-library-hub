@@ -1,12 +1,15 @@
 <div align="center">
 
-# HeroicSteamSync
+<img src=".github/assets/banner.svg" alt="Steam Library Hub: Epic Games, Ubisoft Connect and EA app games in one Steam library" width="100%">
+
+<br>
 
 **Your Epic Games, Ubisoft Connect and EA app games in your Steam library.**
 Install and play them from Steam, without the Epic Games Launcher.
 
-[![Build and release](https://github.com/adaddariodev/sync-games-to-Steam/actions/workflows/release.yml/badge.svg)](https://github.com/adaddariodev/sync-games-to-Steam/actions/workflows/release.yml)
-[![Latest release](https://img.shields.io/github/v/release/adaddariodev/sync-games-to-Steam?label=download&sort=semver)](https://github.com/adaddariodev/sync-games-to-Steam/releases/latest)
+[![SLH](https://img.shields.io/badge/SLH-Steam%20Library%20Hub-1B2F4D?labelColor=0E1A2B&color=3B82F6)](https://github.com/adaddariodev/steam-library-hub)
+[![Build and release](https://github.com/adaddariodev/steam-library-hub/actions/workflows/release.yml/badge.svg)](https://github.com/adaddariodev/steam-library-hub/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/adaddariodev/steam-library-hub?label=download&sort=semver)](https://github.com/adaddariodev/steam-library-hub/releases/latest)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows)
 ![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -21,13 +24,13 @@ Install and play them from Steam, without the Epic Games Launcher.
 
 ---
 
-**HeroicSteamSync** puts every game in your **Epic Games** library into your **Steam** library, whether it is
+**Steam Library Hub** (SLH) puts every game in your **Epic Games** library into your **Steam** library, whether it is
 installed or not, and lets you install and play those games from Steam. It uses
 [Heroic Games Launcher](https://heroicgameslauncher.com) (open source, with
 [Legendary](https://github.com/legendary-gl/legendary) inside) as the only Epic component on your PC.
 It also adds the games installed with **Ubisoft Connect** and the **EA app**.
 
-One small `.exe`, no .NET install needed.
+One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
 
 ## Features
 
@@ -71,7 +74,7 @@ You don't need to install games from Heroic: the tool can do that from Steam.
 
 ### 2. Download the tool
 
-1. Open the [**Releases** page](https://github.com/adaddariodev/sync-games-to-Steam/releases/latest) and download the latest `HeroicSteamSync-<version>-win-x64.exe`.
+1. Open the [**Releases** page](https://github.com/adaddariodev/steam-library-hub/releases/latest) and download the latest `HeroicSteamSync-<version>-win-x64.exe`.
 2. Create a permanent folder, for example `%LOCALAPPDATA%\HeroicSteamSync`
    (`C:\Users\<you>\AppData\Local\HeroicSteamSync`), and put the exe there. Renaming it to
    `HeroicSteamSync.exe` is fine.
@@ -145,6 +148,6 @@ Released under the [MIT License](LICENSE).
   `legendary.exe` is run as a separate program.
 
 > [!NOTE]
-> HeroicSteamSync is an independent project. It is not affiliated with, endorsed by or sponsored by Valve,
+> Steam Library Hub is an independent project. It is not affiliated with, endorsed by or sponsored by Valve,
 > Epic Games, Ubisoft, Electronic Arts or the Heroic Games Launcher project. All product names, logos and
 > trademarks belong to their owners.
