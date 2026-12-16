@@ -34,6 +34,9 @@ public sealed partial class SteamStore : IDisposable
 
     public static string StoreUrl(uint appId) => $"https://store.steampowered.com/app/{appId}/";
 
+    /// <summary>The Steam Store search for a title, for games whose Steam page wasn't found.</summary>
+    public static string SearchUrl(string title) => $"https://store.steampowered.com/search/?term={Uri.EscapeDataString(title.Trim())}";
+
     /// <summary>Steam's library images of a Steam game, for games whose launcher gives none (Ubisoft Connect, EA app).</summary>
     public static (string Portrait, string Wide, string Hero, string Logo) LibraryImages(uint appId)
     {
@@ -162,7 +165,8 @@ public sealed partial class SteamStore : IDisposable
 /// Steam Notes for non-Steam games: one JSON file per shortcut in userdata\&lt;id&gt;\2371090\remote\, named
 /// "notes_shortcut_" + the shortcut name with every character other than A-Z, a-z, 0-9 replaced by "_"
 /// (the naming NSGTT uses). Layout {"notes":[{id, ordinal, time_created, time_modified, title, content}]};
-/// content uses Steam's BBCode ([p], [url="..."]). The tool only adds or updates its own note
+/// content uses Steam's BBCode ([p], [url="..."]). Games found on Steam link to their store page, the others to
+/// a Steam Store search for their title. The tool only adds or updates its own note
 /// (id "heroicsync-steam-store"); your notes in the same file are kept as they are.
 /// </summary>
 public static partial class SteamNotes
@@ -175,13 +179,21 @@ public static partial class SteamNotes
     public static string Content(uint appId) =>
         $"[p]Steam Store: [url=\"{SteamStore.StoreUrl(appId)}\"]{SteamStore.StoreUrl(appId)}[/url][/p]";
 
+    /// <summary>The note for a game whose Steam page wasn't found: a link to the Steam Store search for its title.</summary>
+    public static string SearchContent(string title) =>
+        $"[p]Steam Store search: [url=\"{SteamStore.SearchUrl(title)}\"]{SteamStore.SearchUrl(title)}[/url][/p]";
+
     public enum Result { Write, UpToDate, Unreadable }
 
     /// <summary>
     /// Adds or updates our note in a notes file's content. <paramref name="json"/> is the new content when the
     /// result is <see cref="Result.Write"/>. An existing file we don't understand is never touched.
     /// </summary>
-    public static Result Apply(string? existingJson, uint appId, long now, out string? json)
+    public static Result Apply(string? existingJson, uint appId, long now, out string? json) =>
+        Apply(existingJson, Content(appId), now, out json);
+
+    /// <summary>Adds or updates our note with the given content (<see cref="Content"/> or <see cref="SearchContent"/>).</summary>
+    public static Result Apply(string? existingJson, string content, long now, out string? json)
     {
         json = null;
         JsonObject root;
@@ -193,7 +205,6 @@ public static partial class SteamNotes
             if (root["notes"] is not JsonArray) return Result.Unreadable;
         }
         var notes = (JsonArray)root["notes"]!;
-        string content = Content(appId);
 
         var ours = notes.OfType<JsonObject>().FirstOrDefault(n => (string?)n["id"] == OurNoteId);
         if (ours is not null)

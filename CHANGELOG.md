@@ -7,6 +7,10 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+### Added
+- Every synced game now gets a **Steam Store** note, not only the games found on Steam: a game whose Steam page
+  isn't found links to the Steam Store search for its title, and the next sync that finds it switches to the page link.
+
 ### Changed
 - The project is now called **Steam Library Hub** (SLH). The program is still `HeroicSteamSync.exe`,
   so the Steam shortcuts you already synced keep working.
