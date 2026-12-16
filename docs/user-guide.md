@@ -18,6 +18,7 @@
 Run the sync again when:
 
 - you bought or claimed Epic games: **open Heroic first** so its library refreshes, close it, then sync;
+- you got Ubisoft Connect or EA app games: **open that launcher first**, wait until your library shows, then sync;
 - you installed or uninstalled games: the sync puts them in or takes them out of **Installed**;
 - you moved the exe.
 
@@ -26,8 +27,8 @@ A typical run:
 ```text
 Syncing: Ubisoft Connect, EA app, Epic Games - every copy from every launcher
 Epic library (Heroic): 163 games (12 installed), 1 apps, 1 run by Ubisoft Connect / the EA app, 41 DLC ignored.
-Ubisoft Connect: 1 installed games on this PC.
-EA app: 0 installed games on this PC.
+Ubisoft Connect: 20 games (1 installed).
+EA app: 34 games (0 installed).
 Steam user: 12345678   shortcuts: C:\Program Files (x86)\Steam\userdata\12345678\config\shortcuts.vdf
 Shortcuts run: "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe" play ...
 Looking up the Steam versions of 165 games (remembered after the first time)...
@@ -39,7 +40,7 @@ Already in Steam: 162 (to update: 0). To add: 2. To remove: 1.
 Steam is open: asking it to close (steam -shutdown), it will be started again at the end...
 Wrote ...\shortcuts.vdf (backup in ...\HeroicSteamSync\backups\20261211-101500).
 Images: 4 written, 648 already up to date, 0 kept (changed by you in Steam), 0 failed.
-"Installed": 151 not-installed Epic games kept out, 12 installed ones in.
+"Installed": 151 not-installed games kept out, 12 installed ones in.
 Collections updated.
 Steam Store notes: 1 written, 162 already up to date, 23 not found on Steam (link to the Steam Store search).
 Starting Steam again...
@@ -136,13 +137,27 @@ from the command line, and are remembered too:
 
 | | Ubisoft Connect | EA app |
 |---|---|---|
-| Games found | Installed ones: `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` with an existing `InstallDir`, named by the `Uplay Install <id>` uninstall entry (as BoilR does) | Installed ones: every game folder with `__Installer\installerdata.xml` (title and content ids), found from the uninstall entries, the EA app's download folder setting and the usual `EA Games` folders |
-| The shortcut runs | `HeroicSteamSync.exe play "uplay://launch/<id>/0"` | `HeroicSteamSync.exe play "origin2://game/launch?offerIds=<content ids>&autoDownload=1"` |
+| Games found | All the games you own (see below), plus installed ones: `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` with an existing `InstallDir`, named by the `Uplay Install <id>` uninstall entry (as BoilR does) | All the games you own (see below), plus installed ones: every game folder with `__Installer\installerdata.xml` (title and content ids), found from the uninstall entries, the EA app's download folder setting and the usual `EA Games` folders |
+| The shortcut runs | `HeroicSteamSync.exe play "uplay://launch/<id>/0"` | `HeroicSteamSync.exe play "origin2://game/launch?offerIds=<offer id>&autoDownload=1"` |
 | Play | Opens the link: Ubisoft Connect starts the game. The tool stays running while a program from the game's folder runs, so Steam shows you as playing | The same, with the EA app |
-| Images | Steam's library images of the game's Steam version, when it is sold on Steam | The same |
+| Images | Steam's library images of the game's Steam version, when it is sold on Steam; otherwise the launcher's own cover | The same |
 
-**Owned but not installed** Ubisoft Connect and EA app games are not found: both launchers keep that list only on
-their servers, behind your sign-in. Install the game in its launcher, then sync.
+**Where the list of owned games comes from.** The tool never asks for your Ubisoft or EA sign-in, and doesn't read
+your sign-in files:
+
+- **Ubisoft Connect** keeps your library in encrypted files on this PC (`%LOCALAPPDATA%\Ubisoft Game Launcher\cache`).
+  Windows opens their key for your own Windows account, so the tool reads them locally. DLC is left out, and so are
+  games bought on Steam that only run through Ubisoft Connect.
+- **EA app:** it writes the ids of the games in your library to its log
+  (`%LOCALAPPDATA%\Electronic Arts\EA Desktop\Logs`). The tool looks those ids up in EA's public catalog for titles
+  and covers; only the ids are sent. The log starts over with the EA app, so the result is remembered per account in
+  `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json`. A refunded game therefore stays until you delete that file.
+
+If a list can't be read, the tool says so, adds only the installed games of that launcher, and `--prune` removes
+nothing there.
+
+**Not installed yet?** Play opens the game's install page in Ubisoft Connect, or asks the EA app to download it.
+Once it's installed, Play starts it. Sync again to have it counted in **Installed**.
 
 **Epic games run by Ubisoft Connect or the EA app** (Epic's catalog names a "third-party managed" launcher; in your
 library: SKULL AND BONES™) keep Heroic's link like every Epic game, so they stay in the **Epic Games** collection.
@@ -222,7 +237,8 @@ What the tool does instead:
 | Where | What you see |
 |---|---|
 | **Epic Games** collection | All your Epic games |
-| Your dynamic **Installed** collection (by default) | Only the Epic games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Games you excluded yourself that aren't Epic games stay excluded |
+| **Ubisoft** and **EA** collections | Your Ubisoft Connect and EA app games. If you already have a normal collection with that name, they are added to it and nothing in it is removed; otherwise the tool creates it. A Ubisoft or EA game bought on Epic stays in **Epic Games** |
+| Your dynamic **Installed** collection (by default) | Only the synced games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Other games you excluded yourself stay excluded |
 | Other collections of yours, with `--hide-uninstalled-in <name>` | The same, for that collection |
 | Steam's built-in installed filter (left panel, *Ready to play*) | Still all Epic games: Steam has no installed flag for non-Steam games |
 

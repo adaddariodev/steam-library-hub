@@ -22,7 +22,8 @@
 | A collection is empty after a sync | Check the log, then open an issue |
 | SmartScreen blocks the exe | More info → Run anyway (the exe isn't code-signed) |
 | An Epic copy is added although you own the game on Steam | Without a Steam Web API key only the Steam games installed or played on this PC are known; add a key ([how](user-guide.md#1-only-games-you-dont-have-on-steam)) |
-| A Ubisoft Connect or EA app game is missing | Only installed games are found. Check it's installed in that launcher, then sync |
+| A Ubisoft Connect or EA app game is missing | Open that launcher, sign in, wait until your whole library shows, then sync. With `--one-copy` (menu choice 1) games you have on Steam are skipped; the log says so |
+| A refunded EA game is still added | Delete `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json`, open the EA app, then sync |
 | Play on a Ubisoft Connect / EA app game does nothing | Make sure that launcher is installed and you're signed in to it |
 | `--one-copy` removed a shortcut you wanted | Run with `--all-copies` (or answer 2), or restore it from the backup |
 
@@ -36,9 +37,9 @@
 - **No Steam hours or achievements** for Epic games on your Steam profile.
 - **Heroic must be closed** when you press Play, for overlay and controller support.
 - **Installing from Steam skips DLC** and optional components; use Heroic for those.
-- **Ubisoft Connect and EA app:** only installed games are found, and they still need their launcher to run.
-  EA app launching (`origin2://` with the content ids from `installerdata.xml`) follows EA's own instructions but
-  was not tested on a PC with EA games.
+- **Ubisoft Connect and EA app:** their games still need their launcher to run. The list of owned games comes from files those
+  launchers write for themselves, so an update of theirs can break it until this tool follows. Starting the install
+  of a not-installed game (`uplay://install`, `origin2://` with `autoDownload=1`) has not been tested yet.
 - **"Games you have on Steam"** without a Steam Web API key covers only the games installed or played on this PC.
 - **Same game, different titles:** copies are matched by Steam version or exact title (letters and digits); a game
   sold under different names and not on Steam may be kept twice.

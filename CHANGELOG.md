@@ -7,11 +7,20 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
 ### Added
+- **All the games you own on Ubisoft Connect and the EA app** are synced, not only the installed ones, without asking
+  for your sign-in. Play on a not-installed game asks its launcher to install it.
+- **"Ubisoft" and "EA" collections.** If you already have a collection with that name, the games are added to it.
+- Games not sold on Steam get the launcher's own cover.
 - Every synced game now gets a **Steam Store** note, not only the games found on Steam: a game whose Steam page
   isn't found links to the Steam Store search for its title, and the next sync that finds it switches to the page link.
 
 ### Changed
+- `--prune` removes Ubisoft Connect and EA app shortcuts when the game left your library, no longer when it is only
+  uninstalled, and never when the library couldn't be read.
+- The EA app's download folder is also read from its machine-wide settings.
 - The project is now called **Steam Library Hub** (SLH). The program is still `HeroicSteamSync.exe`,
   so the Steam shortcuts you already synced keep working.
 - Repository prepared for public release: documentation split into `docs/`, anonymized test fixtures,
@@ -76,5 +85,6 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 - First release: every game in the Epic library (through Heroic) is added to Steam, not-installed games can be
   installed from Steam with Heroic's `legendary.exe`, and a GitHub Actions workflow builds, tests and releases.
 
-[Unreleased]: https://github.com/adaddariodev/steam-library-hub/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/adaddariodev/steam-library-hub/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/adaddariodev/steam-library-hub/releases/tag/v0.7.0
 [0.6.0]: https://github.com/adaddariodev/steam-library-hub/releases/tag/v0.6.0
