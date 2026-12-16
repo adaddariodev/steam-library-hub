@@ -472,25 +472,25 @@ public static class Sync
 
             if (o.Artwork)
             {
-                var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero)>();
+                var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero, string? OtherPortrait, string? OtherWide)>();
                 foreach (var x in known)
                 {
                     var g = x.Game!;
                     uint id = ShortcutsFile.ShortIdOf(x.Entry);
-                    if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null));
+                    if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null, null, null));
                     else if (steamIds.TryGetValue(g.Id, out var sid))
                     {
                         var img = SteamStore.LibraryImages(sid);
-                        jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero));
+                        jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero, g.ArtPortrait, g.ArtWide));
                     }
                     else if (g.ArtPortrait is not null || g.ArtWide is not null) // not on Steam: the launcher's own images
-                        jobs.Add((id, g.ArtPortrait, g.ArtWide, null, null));
+                        jobs.Add((id, g.ArtPortrait, g.ArtWide, null, null, null, null));
                 }
                 using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
                 var results = new ArtworkResult();
                 await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (j, ct) =>
                 {
-                    var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero);
+                    var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero, j.OtherPortrait, j.OtherWide);
                     lock (results) results.Add(r);
                 });
                 artState.Save();

@@ -7,6 +7,12 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-17
+
+### Fixed
+- Ubisoft Connect and EA app games whose Steam version has no library images (older games such as Rayman Origins)
+  get the launcher's own cover, instead of "404 (Not Found)" and an empty tile.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added
@@ -85,6 +91,7 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 - First release: every game in the Epic library (through Heroic) is added to Steam, not-installed games can be
   installed from Steam with Heroic's `legendary.exe`, and a GitHub Actions workflow builds, tests and releases.
 
-[Unreleased]: https://github.com/adaddariodev/steam-library-hub/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/adaddariodev/steam-library-hub/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/adaddariodev/steam-library-hub/releases/tag/v0.7.1
 [0.7.0]: https://github.com/adaddariodev/steam-library-hub/releases/tag/v0.7.0
 [0.6.0]: https://github.com/adaddariodev/steam-library-hub/releases/tag/v0.6.0
