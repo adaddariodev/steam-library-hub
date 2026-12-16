@@ -1022,6 +1022,25 @@ TestAsync("End to end: not-installed Ubisoft and EA games go to the \"Ubisoft\" 
     Eq("Assassins Creed: Valhalla,Far Cry 3", In("Ubisoft"), "launcher not picked: its collection stays");
 });
 
+TestAsync("Images: an address without an image falls back to the launcher's cover, and is not asked again", async () =>
+{
+    var grid = Directory.CreateTempSubdirectory("hss-").FullName;
+    var state = ArtworkState.Load(grid, "1");
+    var web = new FakeImages("https://steam/header", "https://ea/tall");
+    using var art = new Artwork(grid, state, handler: web);
+    Task<ArtworkResult> Go() => art.RefreshAsync(7, "https://steam/tall", "https://steam/header", "https://steam/logo", CancellationToken.None, "https://steam/hero", "https://ea/tall");
+    var r = await Go();
+    Eq("4 written, 0 failed", $"{r.Written} written, {r.Failed} failed");
+    Eq("https://ea/tall", state.Get("7p")!.Value.Source);
+    Eq("https://steam/header", state.Get("7")!.Value.Source);
+    Eq("https://steam/header", state.Get("7_hero")!.Value.Source, "no banner: the wide image");
+    int asked = web.Asked;
+    Eq(4, (await Go()).Unchanged);
+    Eq(asked, web.Asked, "second run downloads nothing");
+    web.Status = System.Net.HttpStatusCode.ServiceUnavailable;
+    Eq(1, (await art.RefreshAsync(8, "https://steam/tall", null, null, CancellationToken.None, null, "https://ea/tall")).Failed, "a server problem is retried next time, not replaced");
+});
+
 // ---------- run ----------
 int failed = 0;
 foreach (var (name, body) in tests)
@@ -1045,3 +1064,17 @@ static byte[] EntryBytes(KvNode entry)
     return bytes;
 }
 static string WriteTemp(byte[] bytes) { var p = Path.GetTempFileName(); File.WriteAllBytes(p, bytes); return p; }
+
+/// <summary>Answers with a small JPEG for the known addresses, and with <see cref="Status"/> for the others.</summary>
+sealed class FakeImages(params string[] known) : HttpMessageHandler
+{
+    public int Asked;
+    public System.Net.HttpStatusCode Status = System.Net.HttpStatusCode.NotFound;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Interlocked.Increment(ref Asked);
+        return Task.FromResult(known.Contains(request.RequestUri!.ToString())
+            ? new HttpResponseMessage { Content = new ByteArrayContent(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }) }
+            : new HttpResponseMessage(Status));
+    }
+}

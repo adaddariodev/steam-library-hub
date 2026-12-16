@@ -24,12 +24,12 @@ public sealed class Artwork : IDisposable
     private readonly ArtworkState _state;
     private readonly bool _forceDownload;
 
-    public Artwork(string gridDir, ArtworkState state, bool forceDownload = false)
+    public Artwork(string gridDir, ArtworkState state, bool forceDownload = false, HttpMessageHandler? handler = null)
     {
         _gridDir = gridDir;
         _state = state;
         _forceDownload = forceDownload;
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        _http = new HttpClient(handler ?? new HttpClientHandler()) { Timeout = TimeSpan.FromSeconds(30) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
         Directory.CreateDirectory(gridDir);
     }
@@ -39,21 +39,26 @@ public sealed class Artwork : IDisposable
     private static string? Find(string gridDir, string baseName) =>
         KnownExtensions.Select(ext => Path.Combine(gridDir, baseName + ext)).FirstOrDefault(File.Exists);
 
+    /// <summary>
+    /// <paramref name="otherPortrait"/> and <paramref name="otherWide"/> are used when the first address has no image
+    /// (older games on Steam often have no library images).
+    /// </summary>
     public async Task<ArtworkResult> RefreshAsync(uint shortId, string? portrait, string? wide, string? logo, CancellationToken ct,
-        string? hero = null)
+        string? hero = null, string? otherPortrait = null, string? otherWide = null)
     {
         var r = new ArtworkResult();
         string id = shortId.ToString();
-        r.Add(await SlotAsync($"{id}p", portrait, ct));
-        r.Add(await SlotAsync(id, wide, ct));
-        r.Add(await SlotAsync($"{id}_hero", hero ?? wide, ct));
-        r.Add(await SlotAsync($"{id}_logo", logo ?? TransparentSource, ct));
+        r.Add(await SlotAsync($"{id}p", ct, portrait, otherPortrait));
+        r.Add(await SlotAsync(id, ct, wide, otherWide));
+        r.Add(await SlotAsync($"{id}_hero", ct, hero, otherWide, wide));
+        r.Add(await SlotAsync($"{id}_logo", ct, logo, TransparentSource));
         return r;
     }
 
-    private async Task<ArtworkOutcome> SlotAsync(string baseName, string? source, CancellationToken ct)
+    private async Task<ArtworkOutcome> SlotAsync(string baseName, CancellationToken ct, params string?[] candidates)
     {
-        if (source is null) return ArtworkOutcome.NoSource;
+        var sources = candidates.OfType<string>().Distinct().ToList();
+        if (sources.Count == 0) return ArtworkOutcome.NoSource;
         string? existing = Find(_gridDir, baseName);
         var record = _state.Get(baseName);
 
@@ -61,15 +66,18 @@ public sealed class Artwork : IDisposable
         {
             string hash = Hash(await File.ReadAllBytesAsync(existing, ct));
             if (hash != record.Value.Hash) return ArtworkOutcome.KeptCustom;                          // replaced by you in Steam
-            if (record.Value.Source == source && !_forceDownload) return ArtworkOutcome.Unchanged;   // already the current image
+            if (sources.Contains(record.Value.Source) && !_forceDownload) return ArtworkOutcome.Unchanged;   // already the current image
         }
         // Missing, written before the tool kept records (adopted and refreshed), source changed, or forced.
 
-        byte[] bytes;
-        if (source == TransparentSource) bytes = TransparentPng;
-        else
+        byte[] bytes = Array.Empty<byte>();
+        string source = "";
+        for (int i = 0; i < sources.Count; i++)
         {
-            try { bytes = await _http.GetByteArrayAsync(source, ct); }
+            source = sources[i];
+            if (source == TransparentSource) { bytes = TransparentPng; break; }
+            try { bytes = await _http.GetByteArrayAsync(source, ct); break; }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound && i + 1 < sources.Count) { } // try the next one
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 Console.Error.WriteLine($"  ! image {baseName}: {ex.Message}");

@@ -140,7 +140,7 @@ from the command line, and are remembered too:
 | Games found | All the games you own (see below), plus installed ones: `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` with an existing `InstallDir`, named by the `Uplay Install <id>` uninstall entry (as BoilR does) | All the games you own (see below), plus installed ones: every game folder with `__Installer\installerdata.xml` (title and content ids), found from the uninstall entries, the EA app's download folder setting and the usual `EA Games` folders |
 | The shortcut runs | `HeroicSteamSync.exe play "uplay://launch/<id>/0"` | `HeroicSteamSync.exe play "origin2://game/launch?offerIds=<offer id>&autoDownload=1"` |
 | Play | Opens the link: Ubisoft Connect starts the game. The tool stays running while a program from the game's folder runs, so Steam shows you as playing | The same, with the EA app |
-| Images | Steam's library images of the game's Steam version, when it is sold on Steam; otherwise the launcher's own cover | The same |
+| Images | Steam's library images of the game's Steam version, when it is sold on Steam and has them; otherwise the launcher's own cover | The same |
 
 **Where the list of owned games comes from.** The tool never asks for your Ubisoft or EA sign-in, and doesn't read
 your sign-in files:
