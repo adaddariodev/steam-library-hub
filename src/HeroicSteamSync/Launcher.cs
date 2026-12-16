@@ -51,8 +51,16 @@ public static partial class Launcher
         string? dir = null;
         var uplay = Regex.Match(url, "^uplay://launch/(\\d+)");
         var origin = Regex.Match(url, "^origin2://game/launch\\?offerIds=([^&]+)");
-        if (uplay.Success) dir = Library.UbisoftLibrary.InstallDirOf(uplay.Groups[1].Value);
-        else if (origin.Success) dir = Library.EaLibrary.InstallDirOf(Uri.UnescapeDataString(origin.Groups[1].Value));
+        if (uplay.Success)
+        {
+            var id = uplay.Groups[1].Value;
+            dir = Library.UbisoftLibrary.InstallDirOf(id)
+                ?? (Library.UbisoftCache.ReadOwned()?.FirstOrDefault(p => p.Id.ToString() == id) is { InstallId: > 0 } product
+                    ? Library.UbisoftLibrary.InstallDirOf(product.InstallId.ToString()) : null);
+            if (dir is null) url = Library.LibraryGame.UbisoftInstallUrl(id); // not installed: ask Ubisoft Connect to install it
+        }
+        else if (origin.Success)
+            dir = Library.EaLibrary.InstallDirOf(Uri.UnescapeDataString(origin.Groups[1].Value), new Library.EaOwned(SyncOptions.DefaultStateDir()));
         else if (!url.StartsWith("link2ea://", StringComparison.Ordinal))
             throw new ArgumentException($"Not a Ubisoft Connect or EA app link: {url}");
 

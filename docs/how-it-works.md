@@ -55,7 +55,7 @@
 8. **Write `shortcuts.vdf`:** backup first, then write to a temporary file and swap it in, so the file is never
    half-written.
 9. **Images:** for every synced shortcut, download the images it doesn't have yet into `config\grid`
-   (Ubisoft Connect and EA app games: Steam's own library images of their Steam version):
+   (Ubisoft Connect and EA app games: Steam's own library images of their Steam version, or the launcher's own cover):
 
    | File | Steam uses it for | Source (Epic image from Heroic's cache) |
    |---|---|---|
@@ -73,9 +73,9 @@
    - image from before 0.4 (no record yet) → downloaded again once and recorded, as on a first sync.
 
    When a shortcut's id changes, its images and their records are renamed to the new id.
-10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the "Epic Games" collection, and
-    update the exclusion list (`removed`) of your dynamic `Installed` collection (and any `--hide-uninstalled-in`
-    ones): not-installed Epic games in, installed Epic games out. For your collections only the game lists,
+10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the "Epic Games", "Ubisoft" and "EA"
+    collections (a normal collection of yours named "Ubisoft" or "EA" is added to instead), and update the exclusion list (`removed`) of your dynamic `Installed` collection (and any `--hide-uninstalled-in`
+    ones): not-installed games in, installed games out. For your collections only the game lists,
     timestamp and version change. Only changed entries are rewritten; all
     other entries stay byte-for-byte. Unchanged collections aren't rewritten, so a sync with nothing new
     doesn't need to close Steam.
@@ -127,7 +127,8 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 | `Menu.cs` | The sync menu and `settings.json` |
 | `Library/LibraryGame.cs` | One game from any launcher; recognises the tool's own shortcuts |
 | `Library/EpicLibrary.cs` | Heroic library → games (apps, Ubisoft/EA-run Epic games) |
-| `Library/UbisoftLibrary.cs`, `Library/EaLibrary.cs` | Installed Ubisoft Connect and EA app games |
+| `Library/UbisoftLibrary.cs`, `Library/EaLibrary.cs` | Ubisoft Connect and EA app games: owned and installed lists merged |
+| `Library/UbisoftCache.cs`, `Library/EaOwned.cs` | The games you own there, read from each launcher's own files |
 | `Steam/SteamOwnership.cs` | Which Steam games you have (local files or the Steam Web API) |
 | `Sync.cs` | Plans and applies the sync; backups, atomic writes, Steam stop/start, image renames |
 | `Launcher.cs` | `play`: launch through Heroic and wait; console install with progress, checks, prerequisites |
@@ -153,6 +154,7 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 | `%LOCALAPPDATA%\HeroicSteamSync\artwork-<id>.json` | Sync: which image the tool wrote in each slot | n/a |
 | `Steam\userdata\<id>\2371090\remote\notes_shortcut_<name>` | Sync: the Steam Store note is added or updated | No. Only the tool's own note changes; your notes in the file stay |
 | `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json` | Sync: which Steam app each Epic game is | n/a |
+| `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json` | Sync or `list`: the EA games found so far, per EA account | n/a |
 | `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log` | Every sync: its output | n/a |
 | `%LOCALAPPDATA%\HeroicSteamSync\settings.json` | Sync: your menu answers and Steam Web API key | n/a |
 | `%APPDATA%\heroic\legendaryConfig\legendary\...` | Installing a game from Steam (through Heroic's legendary.exe) | n/a, this is Heroic's normal data |

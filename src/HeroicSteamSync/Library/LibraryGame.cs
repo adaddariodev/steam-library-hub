@@ -22,10 +22,15 @@ public sealed record LibraryGame(
     string? UnsupportedLauncher = null,
     string? ArtPortrait = null,
     string? ArtWide = null,
-    string? ArtLogo = null)
+    string? ArtLogo = null,
+    string? FormerKey = null)
 {
-    /// <summary>Identity of the game's shortcut: "epic:&lt;app name&gt;", "ubisoft:&lt;game id&gt;", "ea:&lt;content ids&gt;".</summary>
+    /// <summary>Identity of the game's shortcut: "epic:&lt;app name&gt;", "ubisoft:&lt;game id&gt;", "ea:&lt;offer id&gt;"
+    /// (content ids for an installed EA game that isn't in your known EA library).</summary>
     public string Id => FromEpic ? $"epic:{Key}" : $"{SourceKey(Source)}:{Key}";
+
+    /// <summary>The <see cref="Id"/> version 0.6 gave this game's shortcut, so the sync updates it instead of adding a second one.</summary>
+    public string? FormerId => FormerKey is null ? null : $"{SourceKey(Source)}:{FormerKey}";
 
     /// <summary>Where the game was bought, for messages and name clashes.</summary>
     public string StoreLabel => FromEpic ? "Epic Games" : LauncherLabel(Source);
@@ -46,7 +51,8 @@ public sealed record LibraryGame(
 
     public static string EpicUrl(string appName) => $"heroic://launch?appName={appName}&runner=legendary";
     public static string UbisoftUrl(string gameId) => $"uplay://launch/{gameId}/0";
-    public static string EaUrl(string contentIds) => $"origin2://game/launch?offerIds={contentIds}&autoDownload=1";
+    public static string UbisoftInstallUrl(string gameId) => $"uplay://install/{gameId}";
+    public static string EaUrl(string offerOrContentIds) => $"origin2://game/launch?offerIds={offerOrContentIds}&autoDownload=1";
 }
 
 /// <summary>Recognises the shortcuts this tool made, from their launch options.</summary>

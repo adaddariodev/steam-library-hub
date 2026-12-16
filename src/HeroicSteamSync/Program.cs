@@ -28,11 +28,11 @@ Sync options:
                                 (can be repeated). Your dynamic "Installed" collection is always handled.
   --keep-uninstalled-in-installed  Don't touch your "Installed" collection
   --collection <name>           Name of the collection with all Epic games (default "Epic Games")
-  --no-collection               Don't create or update that collection
+  --no-collection               Don't create or update any collection (Epic Games, Ubisoft, EA)
   --no-store-notes              Don't add the "Steam Store" link note to the games
   --no-pause                    Don't wait for Enter at the end when started by double-click
   --include-apps                Also add apps from your Epic library (Discord, ...); left out by default
-  --prune                       Remove shortcuts of games no longer in your library / no longer installed
+  --prune                       Remove shortcuts of games no longer in your libraries
   --no-art                      Don't download library images
   --redownload-images           Download all images again (images you changed in Steam are still kept)
   --direct-heroic               Point Epic shortcuts straight at Heroic (no install from Steam)
@@ -120,7 +120,8 @@ try
     {
         var heroicForList = TryHeroic(required: false);
         var listOptions = new SyncOptions();
-        var all = Sync.ReadLibrary(heroicForList, listOptions, out var summary);
+        using var web = new SteamStore(listOptions.StateDir);
+        var all = Sync.ReadLibrary(heroicForList, listOptions, web.Get, out var summary, out _);
         foreach (var g in all.OrderBy(g => g.Source).ThenBy(g => g.Title, StringComparer.OrdinalIgnoreCase))
         {
             string state = g.IsInstalled ? "[installed]" : "[ owned   ]";

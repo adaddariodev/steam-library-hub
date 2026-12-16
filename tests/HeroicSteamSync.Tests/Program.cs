@@ -270,7 +270,7 @@ TestAsync("Default sync keeps not-installed Epic games out of the dynamic \"Inst
     Directory.CreateDirectory(heroic.LegendaryConfigDir);
     File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
     var steam = new SteamInstall(Path.Combine(root, "Steam"));
-    var opts = new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b") };
+    var opts = new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), SteamRunning = () => false, ScanLaunchers = (_, _) => new(), BackupRoot = Path.Combine(root, "b") };
 
     var userOwn = JsonDocument.Parse(CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed")).RootElement
         .GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32()).Append(1234567u).ToList();
@@ -295,7 +295,7 @@ TestAsync("Default sync keeps not-installed Epic games out of the dynamic \"Inst
     // Opt out leaves the collection alone.
     var before = File.ReadAllText(user.CollectionsPath);
     File.WriteAllText(heroic.InstalledJsonPath, "{}");
-    Eq(0, await Sync.RunAsync(heroic, steam, user, new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b"), HideUninstalledInInstalled = false }));
+    Eq(0, await Sync.RunAsync(heroic, steam, user, new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), SteamRunning = () => false, ScanLaunchers = (_, _) => new(), BackupRoot = Path.Combine(root, "b"), HideUninstalledInInstalled = false }));
     Eq(CollectionValue(before, "Installed"), CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed"), "opt-out leaves Installed alone");
 });
 
@@ -439,7 +439,7 @@ TestAsync("End to end: writes shortcuts + collection, backs up, second run chang
     var steam = new SteamInstall(steamRoot);
     Directory.CreateDirectory(heroic.LegendaryConfigDir);
     File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
-    var opts = new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "backups") }; // "Installed" is handled by default
+    var opts = new SyncOptions { Artwork = false, StoreNotes = false, StateDir = Path.Combine(root, "state"), SteamRunning = () => false, ScanLaunchers = (_, _) => new(), BackupRoot = Path.Combine(root, "backups") }; // "Installed" is handled by default
 
     Eq(0, await Sync.RunAsync(heroic, steam, user, opts), "exit code");
     var collFirst = File.ReadAllText(user.CollectionsPath);
@@ -475,7 +475,7 @@ TestAsync("Dry run writes nothing", async () =>
     var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
     var before = File.ReadAllBytes(user.ShortcutsPath);
     Eq(0, await Sync.RunAsync(HeroicInstall.Locate(exe, heroicData), new SteamInstall(Path.Combine(root, "Steam")), user,
-        new SyncOptions { DryRun = true, StoreNotes = false, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b") }));
+        new SyncOptions { DryRun = true, StoreNotes = false, StateDir = Path.Combine(root, "state"), SteamRunning = () => false, ScanLaunchers = (_, _) => new(), BackupRoot = Path.Combine(root, "b") }));
     True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(before), "file changed in dry run");
     True(!Directory.Exists(Path.Combine(root, "b")), "backup folder created in dry run");
 });
@@ -577,7 +577,7 @@ TestAsync("Sync writes a Steam Store note for every game (page link or store sea
     var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
     Task<string?> Fake(string url, CancellationToken _) =>
         Task.FromResult<string?>(url.Contains("gamesdb") && url.EndsWith("/Curry") ? GamesDbAbzu : url.Contains("gamesdb") ? "{}" : """{"items":[]}""");
-    var opts = new SyncOptions { Artwork = false, HttpGet = Fake, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b") };
+    var opts = new SyncOptions { Artwork = false, HttpGet = Fake, StateDir = Path.Combine(root, "state"), SteamRunning = () => false, ScanLaunchers = (_, _) => new(), BackupRoot = Path.Combine(root, "b") };
     var heroic = HeroicInstall.Locate(exe, heroicData);
     var steam = new SteamInstall(Path.Combine(root, "Steam"));
 
@@ -805,6 +805,7 @@ Test("EA app: installerdata.xml (both layouts) and the download folder setting",
     Eq("Folder Name", EaLibrary.ParseInstallerData("<a><contentIDs><contentID>1</contentID></contentIDs></a>", "Folder Name")!.Value.Title);
     Eq(null, EaLibrary.ParseInstallerData("<a/>", "x"), "no content id: not a game");
     Eq("D:\\EA Games\\", string.Join("|", EaLibrary.DownloadDirsFromIni("user.locale=en_US\r\nuser.downloadinplacedir=D:\\EA Games\\\r\n")));
+    Eq("E:\\EA\\", string.Join("|", EaLibrary.DownloadDirsFromIni("machine.bgsstartaction=0\r\nmachine.downloadinplacedir=E:\\EA\\\r\n")), "machine.ini");
     Eq(@"D:\Ubisoft\games\Assassin's Creed Valhalla", Path.DirectorySeparatorChar == '\\' ? UbisoftLibrary.NormalizeDir("D:/Ubisoft/games/Assassin's Creed Valhalla/") : @"D:\Ubisoft\games\Assassin's Creed Valhalla");
 });
 
@@ -830,7 +831,7 @@ TestAsync("End to end with Ubisoft Connect: added through the tool, not in the E
     }
     var opts = new SyncOptions
     {
-        Artwork = false, StoreNotes = false, Target = selfTarget, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b"),
+        Artwork = false, StoreNotes = false, Target = selfTarget, StateDir = Path.Combine(root, "state"), SteamRunning = () => false, BackupRoot = Path.Combine(root, "b"),
         ScanLaunchers = (sources, _) => sources.Contains(GameSource.Ubisoft) ? new List<LibraryGame> { Ubi("4", "Far Cry 3", @"D:\Ubisoft\games\Far Cry 3"), Ubi("13504", "Assassin's Creed Valhalla", ValhallaDir) } : new(),
     };
     var steam = new SteamInstall(Path.Combine(root, "Steam"));
@@ -848,6 +849,177 @@ TestAsync("End to end with Ubisoft Connect: added through the tool, not in the E
     var before = File.ReadAllBytes(user.ShortcutsPath);
     Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
     True(before.SequenceEqual(File.ReadAllBytes(user.ShortcutsPath)), "second run changes nothing");
+});
+
+// ---------- 0.7: owned but not installed Ubisoft Connect / EA app games, and their collections ----------
+byte[] Varint(ulong v) { var l = new List<byte>(); while (v >= 0x80) { l.Add((byte)(v | 0x80)); v >>= 7; } l.Add((byte)v); return l.ToArray(); }
+byte[] PbNumber(int field, ulong v) => Varint((ulong)field << 3).Concat(Varint(v)).ToArray();
+byte[] PbBytes(int field, byte[] d) => Varint((ulong)field << 3 | 2).Concat(Varint((ulong)d.Length)).Concat(d).ToArray();
+byte[] UbiProduct(uint id, uint installId, string yaml) =>
+    PbBytes(1, PbNumber(1, id).Concat(PbNumber(2, installId)).Concat(PbBytes(3, Encoding.UTF8.GetBytes(yaml))).ToArray());
+
+Test("Ubisoft Connect library: owned games only; DLC, unlocks, Steam copies and products you don't own are left out", () =>
+{
+    var configurations = new[]
+    {
+        UbiProduct(54, 540, "version: 2.0\nroot:\n  name: l1\n  hidden: yes\n  thumb_image: cover.jpg\n  start_game:\n    online:\n      overlay: yes\nlocalizations:\n  default:\n    l1: Assassin's Creed® III\n  zh-CN:\n    l1: 刺客信条 3\n"),
+        UbiProduct(111, 0, "root:\n  name: 'Prince of Persia: It''s Time'\n  thumb_image: l2\n  start_game:\n    online:\n"),
+        UbiProduct(112, 0, "root:\r\n  name: \"Far Cry: \\u0033\"\r\n  start_game:\r\n    online:\r\n"),
+        UbiProduct(438, 0, "root:\n  name: \"An Unlock\"\n  is_ulc: yes\n  start_game:\n"),
+        UbiProduct(515, 515, "root:\n  name: \"A DLC\"\n"),
+        UbiProduct(661, 661, "root:\n  name: Steam Game\n  start_game:\n    steam:\n  third_party_platform:\n    name: Steam\n"),
+        UbiProduct(413, 413, "root:\n  name: The Crew\n  start_game:\n    online:\n"),
+        UbiProduct(1083, 0, ""),
+    }.SelectMany(x => x).ToArray();
+    var ownership = new uint[] { 54, 111, 112, 438, 515, 661, 1083 }.SelectMany(id => PbBytes(1, PbNumber(1, id).Concat(PbNumber(2, id)).ToArray())).ToArray();
+
+    // The same encrypted envelope Ubisoft Connect writes.
+    var key = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
+    byte[] Seal(byte[] plain)
+    {
+        byte[] nonce = new byte[12], tag = new byte[16], cipher = new byte[plain.Length];
+        using (var aes = new System.Security.Cryptography.AesGcm(key, 16)) aes.Encrypt(nonce, plain, cipher, tag);
+        var crypto = PbNumber(1, 1).Concat(PbBytes(2, Encoding.ASCII.GetBytes("abc123"))).Concat(PbBytes(3, nonce)).Concat(PbBytes(4, tag)).ToArray();
+        return PbBytes(1, PbBytes(1, PbNumber(1, 1).Concat(PbBytes(2, crypto)).ToArray()).Concat(PbBytes(2, cipher)).ToArray());
+    }
+    byte[] KeyById(string id) { Eq("abc123", id); return key; }
+    var games = UbisoftCache.Games(UbisoftCache.Decrypt(Seal(configurations), KeyById), UbisoftCache.OwnedIds(UbisoftCache.Decrypt(Seal(ownership), KeyById)));
+    Eq("54:540:Assassin's Creed® III|111:0:Prince of Persia: It's Time|112:0:Far Cry: 3", string.Join("|", games.Select(g => $"{g.Id}:{g.InstallId}:{g.Title}")));
+    True(games[0].CoverUrl!.EndsWith("/cover.jpg") && games[1].CoverUrl is null, "cover only when it is an image file");
+
+    foreach (var bad in new[] { Array.Empty<byte>(), new byte[] { 0x0a, 0x7f, 1 }, PbBytes(1, PbNumber(1, 2)) })
+    {
+        bool refused = false;
+        try { UbisoftCache.Decrypt(bad, KeyById); } catch (InvalidDataException) { refused = true; }
+        True(refused, "unknown format is reported, not crashed on");
+    }
+});
+
+Test("Ubisoft Connect: owned and installed games are merged; a 0.6 shortcut under the install id is kept", () =>
+{
+    var owned = new List<UbisoftProduct> { new(54, 540, "Assassin's Creed III", null), new(4, 4, "Far Cry 3", null) };
+    var merged = UbisoftLibrary.Merge(owned, new() { Ubi("540", "AC3", @"D:\u\ac3"), Ubi("99", "Free Game", @"D:\u\free") });
+    Eq("54:True,4:False,99:True", string.Join(",", merged.Select(g => $"{g.Key}:{g.IsInstalled}")));
+    Eq("ubisoft:540", merged[0].FormerId);
+    var sf = ShortcutsFile.Load(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+    sf.Add(ShortcutsFile.NewEntry("AC3", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsForUrl(LibraryGame.UbisoftUrl("540")), "", 0));
+    var plan = Sync.Plan(merged, sf, new SyncOptions { Prune = true }, selfTarget);
+    Eq("Far Cry 3,Free Game", string.Join(",", plan.ToAdd.Select(g => g.Title)));
+    Eq(1, plan.ToUpdate.Count, "old shortcut updated, not doubled");
+    Eq(0, plan.ToRemove.Count, "and not pruned");
+});
+
+const string EaLog = """
+       80	[2026-12-16T11:40:09.309Z]	PID:  1404	TID:  1212	INFO    	(eax::components::launchCheck::LaunchCheckComponent::Impl::requestLicenseRefresh)	Skipping license request because no launch entitlement was found for offerId=[OFB-EAST:1]
+       81	[2026-12-16T11:40:09.309Z]	PID:  1404	TID:  1212	VERBOSE 	(eax::ui::GamesManagerProxy::getGameStatusV2)	offerId=[OFB-EAST:1] slug=[battlefield-4]
+       82	[2026-12-16T11:40:09.309Z]	PID:  1404	TID:  1212	VERBOSE 	(eax::ui::GamesManagerProxy::getGameStatusV2)	offerId=[Origin.OFR.50.2] slug=[battlefield-4]
+       83	[2026-12-16T11:40:09.309Z]	PID:  1404	TID:  1212	VERBOSE 	(eax::ui::GamesManagerProxy::getGameStatusV2)	offerId=[DR:3] slug=[some-dlc]
+       84	[2026-12-16T11:40:09.309Z]	PID:  1404	TID:  1212	VERBOSE 	(eax::ui::GamesManagerProxy::getGameStatusV2)	offerId=[DR:4] slug=[only-viewed]
+       85	[2026-12-16T11:40:09.309Z]	PID:  1404	TID:  1212	VERBOSE 	(eax::ui::GamesManagerProxy::getGameStatusV2)	Found no offer id matching 'DR:4' in entitlement list
+    """;
+const string EaCatalog = """
+    {"data":{"legacyOffers":[{"offerId":"OFB-EAST:1","contentId":"1007968"},{"offerId":"Origin.OFR.50.2","contentId":"1007077"},null,{"offerId":"DR:3","contentId":""}],
+     "gameProducts":{"items":[
+      {"originOfferId":"OFB-EAST:1","gameSlug":"battlefield-4","baseItem":{"title":"Battlefield 4\n","gameType":"BASE_GAME","packArt":{"largestImage":{"path":"https://x/p.jpg"}},"keyArt":null}},
+      {"originOfferId":"Origin.OFR.50.2","gameSlug":"battlefield-4","baseItem":{"title":"Battlefield 4","gameType":"BASE_GAME","packArt":null,"keyArt":null}},
+      {"originOfferId":"DR:3","gameSlug":"some-dlc","baseItem":{"title":"Some DLC","gameType":"MICRO_CONTENT"}},null]}}}
+    """;
+
+Test("EA app library: offers from its log, titles from the catalog, remembered per account", () =>
+{
+    Eq("DR:3,OFB-EAST:1,Origin.OFR.50.2", string.Join(",", EaOwned.OffersInLog(EaLog).Order(StringComparer.Ordinal)), "viewed in the store but not owned: left out");
+
+    var state = Directory.CreateTempSubdirectory("hss-").FullName;
+    int calls = 0;
+    string? answer = null;
+    Task<string?> Web(string url, CancellationToken ct) { calls++; True(Uri.UnescapeDataString(url).Contains("\"OFB-EAST:1\""), url); return Task.FromResult(answer); }
+    var ea = new EaOwned(state);
+    Eq(null, ea.Read("user_1", EaLog, Web), "catalog unreachable: unknown, nothing remembered");
+    answer = """{"data":null,"errors":[{"message":"Graphql validation error"}]}""";
+    Eq(null, ea.Read("user_1", EaLog, Web), "catalog changed: unknown");
+    answer = EaCatalog;
+    var games = ea.Read("user_1", EaLog, Web)!;
+    Eq("Battlefield 4", games.Single()[0].Title, "one game for two editions; the DLC is not a game");
+    Eq("OFB-EAST:1", games.Single()[0].OfferId);
+    Eq(3, calls);
+    Eq(1, ea.Read("user_1", "", Web)!.Count, "log started over: still known");
+    Eq(1, ea.Read("user_1", EaLog, Web)!.Count);
+    Eq(3, calls, "known offers are not looked up again");
+    Eq(null, ea.Read("user_2", "", Web), "another account has its own library");
+    Eq("1007077,1007968", string.Join(",", ea.ContentIdsOf("OFB-EAST:1").Order()), "to find the installed game's folder from its shortcut");
+
+    var installed = new LibraryGame(GameSource.EA, "1007968,1007969", "Battlefield 4™", true, @"D:\EA Games\BF4", LibraryGame.EaUrl("1007968,1007969"));
+    var merged = EaLibrary.Merge(games, new() { installed }).Single();
+    Eq("ea:OFB-EAST:1", merged.Id);
+    Eq("ea:1007968,1007969", merged.FormerId, "shortcut made by 0.6");
+    True(merged.IsInstalled && merged.InstallDir == @"D:\EA Games\BF4", "installed");
+    Eq("ea:OFB-EAST:1", ManagedShortcut.IdOf(selfTarget.LaunchOptionsForUrl(merged.LaunchUrl)), "recognised on the next sync");
+});
+
+Test("Prune: nothing is removed for a launcher whose library couldn't be read", () =>
+{
+    var sf = ShortcutsFile.Load(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+    sf.Add(ShortcutsFile.NewEntry("Battlefield 4", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsForUrl(LibraryGame.EaUrl("OFB-EAST:1")), "", 0));
+    var none = new List<LibraryGame>();
+    Eq(1, Sync.Plan(none, sf, new SyncOptions { Prune = true }, selfTarget).ToRemove.Count, "library read, game gone: removed");
+    Eq(0, Sync.Plan(none, sf, new SyncOptions { Prune = true }, selfTarget, ownedUnknown: new HashSet<GameSource> { GameSource.EA }).ToRemove.Count, "library unknown: kept");
+});
+
+Test("Collections: your own \"EA\" collection is used and keeps its games; otherwise one is created; never an empty one", () =>
+{
+    var c = Collections.Parse(File.ReadAllText(Fixture("collections.json")), 1800000000)!;
+    c.FillCollection("EA", Array.Empty<uint>());
+    True(!c.Changed, "no empty collection");
+    c.FillCollection("EA", new uint[] { 7u, 8u });
+    True(CollectionValue(c.ToJson(), "EA").Contains("[7,8]"), "created");
+
+    string mine = """[["user-collections.uc-mine",{"key":"user-collections.uc-mine","timestamp":1,"value":"{\"id\":\"uc-mine\",\"name\":\"ea\",\"added\":[5],\"removed\":[]}","version":"9"}]]""";
+    var c2 = Collections.Parse(mine, 1800000000)!;
+    c2.FillCollection("EA", new uint[] { 5u, 7u });
+    True(CollectionValue(c2.ToJson(), "ea").Contains("\"added\":[5,7]"), "added to yours");
+    Eq("", CollectionValue(c2.ToJson(), "EA"), "no second one");
+    var c3 = Collections.Parse(c2.ToJson(), 1800000001)!;
+    c3.FillCollection("EA", new uint[] { 7u });
+    True(!c3.Changed, "nothing to add: untouched");
+});
+
+TestAsync("End to end: not-installed Ubisoft and EA games go to the \"Ubisoft\" and \"EA\" collections, with your own Valhalla shortcut", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("collections_synced.json"), user.CollectionsPath);
+    var lib = new List<LibraryGame>
+    {
+        Ubi("13504", "Assassin's Creed Valhalla", ValhallaDir),
+        new(GameSource.Ubisoft, "46", "Far Cry 3", false, null, LibraryGame.UbisoftUrl("46")),
+        new(GameSource.EA, "OFB-EAST:1", "Battlefield 4", false, null, LibraryGame.EaUrl("OFB-EAST:1")),
+    };
+    SyncOptions Options(params GameSource[] sources) => new()
+    {
+        Artwork = false, StoreNotes = false, Target = selfTarget, SteamRunning = () => false, Sources = sources.ToHashSet(),
+        StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b"),
+        ScanLaunchers = (s, _) => lib.Where(g => s.Contains(g.Source)).ToList(),
+    };
+    string In(string collection)
+    {
+        var value = CollectionValue(File.ReadAllText(user.CollectionsPath), collection);
+        if (value == "") return "(none)";
+        var ids = JsonDocument.Parse(value).RootElement.GetProperty("added").EnumerateArray().Select(x => x.GetUInt32()).ToHashSet();
+        return string.Join(",", ShortcutsFile.Load(user.ShortcutsPath).Entries.Where(e => ids.Contains(ShortcutsFile.ShortIdOf(e))).Select(e => e.GetString("AppName")).Order(StringComparer.Ordinal));
+    }
+    var steam = new SteamInstall(Path.Combine(root, "Steam"));
+    Eq(0, await Sync.RunAsync(null, steam, user, Options(GameSource.Ubisoft, GameSource.EA)));
+    Eq("Assassins Creed: Valhalla,Far Cry 3", In("Ubisoft"));
+    Eq("Battlefield 4", In("EA"));
+    Eq("", In("Epic Games"), "not in Epic Games");
+
+    var before = File.ReadAllText(user.CollectionsPath);
+    Eq(0, await Sync.RunAsync(null, steam, user, Options(GameSource.Ubisoft, GameSource.EA)));
+    Eq(before, File.ReadAllText(user.CollectionsPath), "second run changes nothing");
+    Eq(0, await Sync.RunAsync(null, steam, user, Options(GameSource.EA)));
+    Eq("Assassins Creed: Valhalla,Far Cry 3", In("Ubisoft"), "launcher not picked: its collection stays");
 });
 
 // ---------- run ----------

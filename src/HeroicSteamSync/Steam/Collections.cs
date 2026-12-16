@@ -65,6 +65,32 @@ public sealed class Collections
     }
 
     /// <summary>
+    /// Puts these games in the collection called <paramref name="name"/>. If you already have a normal (not dynamic)
+    /// collection with that name, they are added to it and nothing in it is removed; otherwise the tool keeps its own,
+    /// which lists exactly these games. No empty collection is created.
+    /// </summary>
+    public void FillCollection(string name, IEnumerable<uint> gameIds)
+    {
+        var ids = gameIds.Distinct().ToList();
+        for (int i = 0; i < _all.Count; i++)
+        {
+            if (_all[i] is not JsonArray pair || pair.Count != 2 || (string?)pair[0] is not { } key) continue;
+            if (!key.StartsWith("user-collections.") || key.StartsWith($"user-collections.{KeyTag}-")) continue;
+            if (ReadValue(i) is not { } value || value["filterSpec"] is not null) continue;
+            if (!string.Equals((string?)value["name"], name, StringComparison.OrdinalIgnoreCase)) continue;
+            var added = ListOf(value["added"]);
+            var missing = ids.Except(added).ToList();
+            if (missing.Count == 0) return;
+            value["added"] = new JsonArray(added.Concat(missing).Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
+            value["removed"] = new JsonArray(ListOf(value["removed"]).Except(missing).Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
+            UpdateValue(i, value);
+            return;
+        }
+        int own = IndexOfKey($"user-collections.{KeyFor(name)}");
+        if (ids.Count > 0 || (own >= 0 && ReadValue(own) is not null)) SetOwnCollection(name, ids);
+    }
+
+    /// <summary>
     /// Removes one of our own collections (e.g. one an older version created), the way Steam records a deleted
     /// collection: the entry becomes {key, timestamp, is_deleted: true, version}. No-op when it doesn't exist.
     /// </summary>
