@@ -8,7 +8,7 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 ## [Unreleased]
 
 ### Changed
-- The project is now called **Steam Library Hub** (SLH), with a new logo. The program is still `HeroicSteamSync.exe`,
+- The project is now called **Steam Library Hub** (SLH). The program is still `HeroicSteamSync.exe`,
   so the Steam shortcuts you already synced keep working.
 - Repository prepared for public release: documentation split into `docs/`, anonymized test fixtures,
   contributing guide, security policy, issue and pull request templates, and a CI workflow for pull requests.
