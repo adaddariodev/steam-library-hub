@@ -554,11 +554,17 @@ Test("Steam notes: file name, new note, update, up to date, user's notes kept, u
     Eq("[p]use the bow[/p]", notes[0].GetProperty("content").GetString());
     Eq(1, notes[1].GetProperty("ordinal").GetInt32());
 
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(null, SteamNotes.SearchContent("Rock & Roll: Game™"), 500, out var search));
+    Eq("[p]Steam Store search: [url=\"https://store.steampowered.com/search/?term=Rock%20%26%20Roll%3A%20Game%E2%84%A2\"]https://store.steampowered.com/search/?term=Rock%20%26%20Roll%3A%20Game%E2%84%A2[/url][/p]",
+        JsonDocument.Parse(search!).RootElement.GetProperty("notes")[0].GetProperty("content").GetString());
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(search, 7, 600, out var found), "search link replaced once the game is found");
+    Eq(1, JsonDocument.Parse(found!).RootElement.GetProperty("notes").GetArrayLength());
+    Eq(SteamNotes.Content(7), JsonDocument.Parse(found!).RootElement.GetProperty("notes")[0].GetProperty("content").GetString());
     Eq(SteamNotes.Result.Unreadable, SteamNotes.Apply("not json", 1, 1, out _));
     Eq(SteamNotes.Result.Unreadable, SteamNotes.Apply("""{"something":"else"}""", 1, 1, out _));
 });
 
-TestAsync("Sync writes a Steam Store note for each Epic game sold on Steam, and nothing more on the next run", async () =>
+TestAsync("Sync writes a Steam Store note for every game (page link or store search), and nothing more on the next run", async () =>
 {
     var root = Directory.CreateTempSubdirectory("hss-").FullName;
     var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
@@ -577,11 +583,18 @@ TestAsync("Sync writes a Steam Store note for each Epic game sold on Steam, and 
 
     Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
     var files = Directory.GetFiles(user.NotesDir).Select(Path.GetFileName).ToList();
-    Eq("notes_shortcut_ABZU", string.Join(",", files), "one note, only for the game sold on Steam");
+    Eq("notes_shortcut_ABZU,notes_shortcut_Epic_Exclusive", string.Join(",", files.Order(StringComparer.Ordinal)), "a note for every synced game");
+    string NoteContent(string file) => JsonDocument.Parse(File.ReadAllText(Path.Combine(user.NotesDir, file)))
+        .RootElement.GetProperty("notes")[0].GetProperty("content").GetString()!;
+    Eq(SteamNotes.Content(384190), NoteContent("notes_shortcut_ABZU"), "sold on Steam: link to its store page");
+    Eq("[p]Steam Store search: [url=\"https://store.steampowered.com/search/?term=Epic%20Exclusive\"]https://store.steampowered.com/search/?term=Epic%20Exclusive[/url][/p]",
+        NoteContent("notes_shortcut_Epic_Exclusive"), "not found on Steam: link to the store search");
     var stamp = File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_ABZU"));
+    var stampSearch = File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_Epic_Exclusive"));
     Thread.Sleep(20);
     Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
     Eq(stamp, File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_ABZU")), "second run: note not rewritten");
+    Eq(stampSearch, File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_Epic_Exclusive")), "second run: search note not rewritten");
 });
 
 Test("Collections: an extra collection from an older version is removed the way Steam records deletions", () =>
