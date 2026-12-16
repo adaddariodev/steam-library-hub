@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug! Please check [Troubleshooting](https://github.com/adaddariodev/sync-games-to-Steam/blob/main/docs/troubleshooting.md) first.
+        Thanks for taking the time to report a bug! Please check [Troubleshooting](https://github.com/adaddariodev/steam-library-hub/blob/main/docs/troubleshooting.md) first.
         **Privacy:** logs can contain your Windows user name and Steam account id. Remove what you don't want to share, and never post your Steam Web API key.
   - type: input
     id: version

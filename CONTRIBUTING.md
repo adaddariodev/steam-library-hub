@@ -1,11 +1,11 @@
-# Contributing to HeroicSteamSync
+# Contributing to Steam Library Hub
 
-Thanks for your interest in improving HeroicSteamSync! Bug reports, ideas, documentation fixes and pull requests
+Thanks for your interest in improving Steam Library Hub (SLH)! Bug reports, ideas, documentation fixes and pull requests
 are all welcome.
 
 ## Reporting a bug
 
-Open a [bug report](https://github.com/adaddariodev/sync-games-to-Steam/issues/new?template=bug_report.yml) and
+Open a [bug report](https://github.com/adaddariodev/steam-library-hub/issues/new?template=bug_report.yml) and
 include:
 
 - the HeroicSteamSync version (the first line of `HeroicSteamSync.exe --help`);
@@ -21,7 +21,7 @@ For a security problem, don't open a public issue: follow [SECURITY.md](SECURITY
 
 ## Suggesting a feature
 
-Open a [feature request](https://github.com/adaddariodev/sync-games-to-Steam/issues/new?template=feature_request.yml)
+Open a [feature request](https://github.com/adaddariodev/steam-library-hub/issues/new?template=feature_request.yml)
 describing the problem you want solved. For a larger change, please open an issue to discuss it before writing the
 code, so we can agree on the approach.
 
@@ -31,8 +31,8 @@ code, so we can agree on the approach.
 2. Clone the repository and build:
 
    ```powershell
-   git clone https://github.com/adaddariodev/sync-games-to-Steam.git
-   cd sync-games-to-Steam
+   git clone https://github.com/adaddariodev/steam-library-hub.git
+   cd steam-library-hub
    dotnet build
    ```
 
