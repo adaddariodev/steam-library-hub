@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/banner.svg" alt="Steam Library Hub: Epic Games, Ubisoft Connect and EA app games in one Steam library" width="100%">
-
-<br>
+# Steam Library Hub
 
 **Your Epic Games, Ubisoft Connect and EA app games in your Steam library.**
 Install and play them from Steam, without the Epic Games Launcher.
