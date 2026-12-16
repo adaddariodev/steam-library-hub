@@ -426,59 +426,69 @@ public static class Sync
             }
         }
 
-        var backupDir = Path.Combine(o.BackupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-        if (shortcutsChange)
+        // From here on Steam may have been closed by us: start it again even if a step below fails.
+        try
         {
-            Backup(user.ShortcutsPath, backupDir);
-            WriteAtomic(user.ShortcutsPath, shortcuts.Serialize());
-            Console.WriteLine($"Wrote {user.ShortcutsPath} (backup in {backupDir}).");
-        }
-        var artState = ArtworkState.Load(o.StateDir, user.AccountId);
-        if (gridRenames.Count > 0)
-        {
-            Console.WriteLine($"Moved images of {MoveGridImages(user.GridDir, gridRenames)} games to their new shortcut ids.");
-            artState.Rename(gridRenames);
-        }
-
-        if (o.Artwork)
-        {
-            var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero)>();
-            foreach (var x in known)
+            var backupDir = Path.Combine(o.BackupRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            if (shortcutsChange)
             {
-                var g = x.Game!;
-                uint id = ShortcutsFile.ShortIdOf(x.Entry);
-                if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null));
-                else if (steamIds.TryGetValue(g.Id, out var sid))
+                Backup(user.ShortcutsPath, backupDir);
+                WriteAtomic(user.ShortcutsPath, shortcuts.Serialize());
+                Console.WriteLine($"Wrote {user.ShortcutsPath} (backup in {backupDir}).");
+            }
+            var artState = ArtworkState.Load(o.StateDir, user.AccountId);
+            if (gridRenames.Count > 0)
+            {
+                Console.WriteLine($"Moved images of {MoveGridImages(user.GridDir, gridRenames)} games to their new shortcut ids.");
+                artState.Rename(gridRenames);
+            }
+
+            if (o.Artwork)
+            {
+                var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero)>();
+                foreach (var x in known)
                 {
-                    var img = SteamStore.LibraryImages(sid);
-                    jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero));
+                    var g = x.Game!;
+                    uint id = ShortcutsFile.ShortIdOf(x.Entry);
+                    if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null));
+                    else if (steamIds.TryGetValue(g.Id, out var sid))
+                    {
+                        var img = SteamStore.LibraryImages(sid);
+                        jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero));
+                    }
+                }
+                using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
+                var results = new ArtworkResult();
+                await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (j, ct) =>
+                {
+                    var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero);
+                    lock (results) results.Add(r);
+                });
+                artState.Save();
+                Console.WriteLine($"Images: {results.Written} written, {results.Unchanged} already up to date, {results.KeptCustom} kept (changed by you in Steam), {results.Failed} failed.");
+            }
+
+            if (collectionChange)
+            {
+                Backup(user.CollectionsPath, backupDir);
+                WriteAtomic(user.CollectionsPath, System.Text.Encoding.UTF8.GetBytes(collections!.ToJson()));
+                Console.WriteLine("Collections updated.");
+            }
+
+            if (o.StoreNotes)
+                WriteStoreNotes(user, known.Select(x => (x.Entry, x.Game!)).ToList(), steamIds);
+        }
+        finally
+        {
+            if (steamWasRunning && o.RestartSteam)
+            {
+                Console.WriteLine("Starting Steam again...");
+                try { steam.Start(); }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    Console.Error.WriteLine($"Could not start Steam again ({ex.Message}); start it yourself.");
                 }
             }
-            using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
-            var results = new ArtworkResult();
-            await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (j, ct) =>
-            {
-                var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero);
-                lock (results) results.Add(r);
-            });
-            artState.Save();
-            Console.WriteLine($"Images: {results.Written} written, {results.Unchanged} already up to date, {results.KeptCustom} kept (changed by you in Steam), {results.Failed} failed.");
-        }
-
-        if (collectionChange)
-        {
-            Backup(user.CollectionsPath, backupDir);
-            WriteAtomic(user.CollectionsPath, System.Text.Encoding.UTF8.GetBytes(collections!.ToJson()));
-            Console.WriteLine("Collections updated.");
-        }
-
-        if (o.StoreNotes)
-            WriteStoreNotes(user, known.Select(x => (x.Entry, x.Game!)).ToList(), steamIds);
-
-        if (steamWasRunning && o.RestartSteam)
-        {
-            Console.WriteLine("Starting Steam again...");
-            steam.Start();
         }
         Console.WriteLine("Done.");
         return 0;

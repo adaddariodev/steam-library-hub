@@ -3,8 +3,8 @@ using HeroicSteamSync.Heroic;
 using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
 
-const string Usage = """
-HeroicSteamSync 0.6 - your games from Epic (via Heroic), Ubisoft Connect and the EA app in Steam.
+string Usage = $"""
+HeroicSteamSync {AppInfo.Version} - your games from Epic (via Heroic), Ubisoft Connect and the EA app in Steam.
 
 Usage:
   HeroicSteamSync [sync] [options]   Add your games to Steam / update them (default command)
