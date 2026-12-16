@@ -1,0 +1,167 @@
+# How it works
+
+[← Back to the README](../README.md)
+
+- [Overview](#overview)
+- [The sync, step by step](#the-sync-step-by-step)
+- [What a shortcut contains](#what-a-shortcut-contains)
+- [How an install is checked](#how-an-install-is-checked)
+- [Source layout](#source-layout)
+- [What it changes on your PC, and how to undo it](#what-it-changes-on-your-pc-and-how-to-undo-it)
+
+## Overview
+
+```text
+ Heroic (signed in to Epic)                         Steam
+ ├─ store_cache\legendary_library.json  ──┐   ┌──>  userdata\<id>\config\shortcuts.vdf      (games)
+ └─ legendaryConfig\legendary\            │   ├──>  userdata\<id>\config\grid\              (images)
+    ├─ installed.json  ───────────────────┼───┤
+    └─ user.json (Epic sign-in)           │   └──>  userdata\<id>\config\cloudstorage\
+                                          │          cloud-storage-namespace-1.json         (collections)
+                              HeroicSteamSync.exe sync
+                                          
+ Steam "Play"  ──>  HeroicSteamSync.exe play heroic://launch?appName=<id>&runner=legendary
+                      ├─ installed?  yes ──> Heroic.exe --no-gui <link>  (waits until the game ends)
+                      └─             no  ──> Heroic's legendary.exe install ... (console) ──> then play
+```
+
+## The sync, step by step
+
+1. **Find Heroic and its data.** Heroic.exe comes from the installed-programs list in the registry or the usual
+   folders; its data from `%APPDATA%\heroic`.
+2. **Read the Epic library** from Heroic's cache, `store_cache\legendary_library.json`: app id, title, DLC flag,
+   third-party store, and image links for every item.
+3. **Read what's installed** from `legendaryConfig\legendary\installed.json`. Heroic's cache only changes when
+   Heroic refreshes; this file changes as soon as a game is installed.
+4. **Find Steam and the user.** The Steam folder comes from the registry. The user is the only folder under
+   `userdata`, or the account marked `MostRecent` in `config\loginusers.vdf`.
+5. **Read `shortcuts.vdf`.** This is Steam's binary KeyValues file of non-Steam games. The parser keeps every field
+   and their order, so entries the tool doesn't change are written back byte-for-byte. Unknown value types stop
+   the sync rather than risk damaging the file.
+6. **Plan:**
+   - take only the launchers picked in the menu;
+   - skip DLC (they're installed with their game) and apps (Epic's *software* category, e.g. Discord);
+   - skip games already in Steam through the Epic launcher or Ubisoft Connect (for example added by BoilR), or
+     through a shortcut that points into the game's folder;
+   - with "only games I don't have on Steam": skip games you have on Steam and keep one copy of each game
+     ([details](user-guide.md#1-only-games-you-dont-have-on-steam));
+   - recognise games already added by this tool or by Heroic's "Add to Steam", so nothing is added twice;
+   - games already in Steam are compared with what a first sync would write: name (Epic's current title),
+     program, folder, launch options, overlay and controller switches, and the id that follows from them.
+     Anything different is updated; the hidden flag, last-played time and any other field stay as they are.
+7. **If Steam is running** and something must be written: run
+   `steam.exe -shutdown` and wait up to 60 seconds. Steam is never killed. Steam rewrites `shortcuts.vdf` when it
+   exits, so writing while it runs would be lost.
+8. **Write `shortcuts.vdf`:** backup first, then write to a temporary file and swap it in, so the file is never
+   half-written.
+9. **Images:** for every synced shortcut, download the images it doesn't have yet into `config\grid`
+   (Ubisoft Connect and EA app games: Steam's own library images of their Steam version):
+
+   | File | Steam uses it for | Source (Epic image from Heroic's cache) |
+   |---|---|---|
+   | `<id>p.jpg/png` | Portrait cover in the library grid | tall box art |
+   | `<id>.jpg/png` | Wide header | wide box art |
+   | `<id>_hero.jpg/png` | Banner on the game's page | wide box art |
+   | `<id>_logo.png` | Logo over the banner | Epic logo, or a transparent 1×1 image that hides the title text |
+
+   Every image is checked on every sync. The tool records what it wrote in each slot (a SHA-256 hash and the
+   source address, in `%LOCALAPPDATA%\HeroicSteamSync\artwork-<user>.json`):
+   - missing image → downloaded;
+   - image the tool wrote, source unchanged → left as is (no download);
+   - image the tool wrote, Epic's image changed → downloaded again;
+   - image that no longer matches what the tool wrote → you replaced it in Steam → kept;
+   - image from before 0.4 (no record yet) → downloaded again once and recorded, as on a first sync.
+
+   When a shortcut's id changes, its images and their records are renamed to the new id.
+10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the "Epic Games" collection, and
+    update the exclusion list (`removed`) of your dynamic `Installed` collection (and any `--hide-uninstalled-in`
+    ones): not-installed Epic games in, installed Epic games out. For your collections only the game lists,
+    timestamp and version change. Only changed entries are rewritten; all
+    other entries stay byte-for-byte. Unchanged collections aren't rewritten, so a sync with nothing new
+    doesn't need to close Steam.
+11. **Steam Store notes:** look up the Steam app of every Epic game (see [Steam Store notes](user-guide.md#steam-store-notes)) and
+    add or update the "Steam Store" note in its notes file.
+12. **Start Steam** again if it was closed by the tool.
+
+## What a shortcut contains
+
+```text
+AppName        Hades
+Exe            "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe"
+StartDir       "C:\Users\me\AppData\Local\HeroicSteamSync"
+LaunchOptions  play "heroic://launch?appName=Min&runner=legendary"
+```
+
+- The game's install folder is **not** in the shortcut, so the same shortcut works before and after installing.
+- The `heroic://` link is kept in the launch options, so Heroic recognises the shortcut as its own and its
+  "Add to Steam" never creates a duplicate.
+- Steam identifies a shortcut by `crc32(Exe + AppName) | 0x80000000`, the scheme used by Steam ROM Manager, BoilR
+  and Heroic. The same number names the images and is listed in collections. Changing the exe path changes the
+  id, which is why the tool renames images when that happens.
+
+## How an install is checked
+
+Legendary exits with code 0 even for many failures, so the tool reports success only when **all** of these hold:
+
+- exit code 0;
+- Legendary printed `Finished installation process` (or `Download size is 0`);
+- no `CRITICAL`, `Traceback`, `Installation failed after`, `third-party store` or
+  `Failed to acquire installed data lock` in its output;
+- no leftover resume file (`legendaryConfig\legendary\tmp\<id>.resume`);
+- the game is in `installed.json`.
+
+The command it runs, with `LEGENDARY_CONFIG_PATH` set to Heroic's folder and no keyboard input available:
+
+```text
+legendary.exe install <id> -y --platform Windows --base-path <folder> --skip-dlcs --skip-sdl
+```
+
+## Source layout
+
+All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
+
+| File | Role |
+|---|---|
+| `Program.cs` | Command line: `sync`, `list`, `play`, options |
+| `AppInfo.cs` | The version (from the csproj) and the User-Agent for web requests |
+| `Menu.cs` | The sync menu and `settings.json` |
+| `Library/LibraryGame.cs` | One game from any launcher; recognises the tool's own shortcuts |
+| `Library/EpicLibrary.cs` | Heroic library → games (apps, Ubisoft/EA-run Epic games) |
+| `Library/UbisoftLibrary.cs`, `Library/EaLibrary.cs` | Installed Ubisoft Connect and EA app games |
+| `Steam/SteamOwnership.cs` | Which Steam games you have (local files or the Steam Web API) |
+| `Sync.cs` | Plans and applies the sync; backups, atomic writes, Steam stop/start, image renames |
+| `Launcher.cs` | `play`: launch through Heroic and wait; console install with progress, checks, prerequisites |
+| `ShortcutTarget.cs` | What shortcuts point to (this exe, `dotnet` + dll, or Heroic directly) |
+| `Heroic/HeroicInstall.cs` | Finds Heroic; reads the library cache, `installed.json`, default install path; Heroic's link format |
+| `Steam/SteamInstall.cs` | Finds Steam and the user; clean shutdown and start |
+| `Steam/ShortcutsFile.cs`, `Vdf/BinaryVdf.cs` | Binary `shortcuts.vdf` read/write that keeps everything it doesn't change |
+| `Steam/ShortcutIds.cs` | CRC-32 and Steam's shortcut id scheme |
+| `Steam/Collections.cs` | Edits Steam's collections file |
+| `Artwork.cs` | Image download into `grid` |
+| `SteamStore.cs` | Steam app lookup (GOG GamesDB, Steam Store search) and the Steam notes files |
+| `ConsoleLog.cs` | `last-sync.log`, and the "Press Enter to close" when started by double-click |
+
+---
+
+## What it changes on your PC, and how to undo it
+
+| File | When | Backup |
+|---|---|---|
+| `Steam\userdata\<id>\config\shortcuts.vdf` | Sync, when games are added, updated or removed | Yes |
+| `Steam\userdata\<id>\config\cloudstorage\cloud-storage-namespace-1.json` | Sync, when a collection changes | Yes |
+| `Steam\userdata\<id>\config\grid\<id>*.png/jpg` | Sync: images written or refreshed; renamed when an id changes | No. Images you replaced in Steam are never overwritten |
+| `%LOCALAPPDATA%\HeroicSteamSync\artwork-<id>.json` | Sync: which image the tool wrote in each slot | n/a |
+| `Steam\userdata\<id>\2371090\remote\notes_shortcut_<name>` | Sync: the Steam Store note is added or updated | No. Only the tool's own note changes; your notes in the file stay |
+| `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json` | Sync: which Steam app each Epic game is | n/a |
+| `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log` | Every sync: its output | n/a |
+| `%LOCALAPPDATA%\HeroicSteamSync\settings.json` | Sync: your menu answers and Steam Web API key | n/a |
+| `%APPDATA%\heroic\legendaryConfig\legendary\...` | Installing a game from Steam (through Heroic's legendary.exe) | n/a, this is Heroic's normal data |
+| Your chosen install folder | Installing a game from Steam | n/a |
+
+Backups go to `%LOCALAPPDATA%\HeroicSteamSync\backups\<date-time>\`.
+
+**Undo a sync:** close Steam, copy `shortcuts.vdf` (and `cloud-storage-namespace-1.json`) from the backup folder
+back into `Steam\userdata\<id>\config\` (and its `cloudstorage` subfolder), start Steam.
+**Remove the Epic games from Steam:** do the same with the backup from before your first sync, or remove the
+shortcuts in Steam (right-click → Manage → Remove non-Steam game from your library).
+**Uninstall a game:** use Heroic. Then run the sync so it leaves *Installed*.

@@ -1,0 +1,36 @@
+# Command reference
+
+[← Back to the README](../README.md)
+
+```text
+HeroicSteamSync [sync] [options]    add your games to Steam / update them (default)
+HeroicSteamSync list   [options]    show the games of each launcher: [installed] or [ owned ]
+HeroicSteamSync play <link>         what the Steam shortcuts run: heroic:// (install if needed, then play),
+                                    uplay:// or origin2://
+HeroicSteamSync --help
+```
+
+| Sync option | Effect |
+|---|---|
+| `--dry-run` | Shows what would change; writes nothing and doesn't touch Steam |
+| `--no-restart-steam` | If Steam is open, stop instead (by default Steam is closed cleanly with `steam -shutdown`, synced, and started again) |
+| `--no-store-notes` | Don't add the Steam Store notes |
+| `--no-pause` | Don't wait for Enter at the end when started by double-click |
+| `--hide-uninstalled-in <name>` | Also keep not-installed Epic games out of your collection `<name>` (repeatable). Your dynamic `Installed` collection is always handled |
+| `--keep-uninstalled-in-installed` | Don't touch your `Installed` collection |
+| `--collection <name>` | Name of the collection with all Epic games (default `Epic Games`) |
+| `--no-collection` | Don't create or update that collection |
+| `--sources <list>` | Which launchers: `epic`, `ubisoft`, `ea` or `all`, comma separated (menu choices 3, 1, 2, 4) |
+| `--one-copy` | Only games you don't have on Steam, one copy of each game (menu choice 1) |
+| `--all-copies` | Every copy from every launcher (menu choice 2) |
+| `--steam-api-key <key>` | Check your whole Steam library for `--one-copy`; saved. `""` removes it |
+| `--no-menu` | Don't ask; use the last answers |
+| `--include-apps` | Also add apps from your Epic library (Discord, ...) |
+| `--prune` | Remove shortcuts of Epic games no longer in your library and of Ubisoft Connect / EA app games no longer installed (picked launchers only) |
+| `--no-art` | Don't download or check images |
+| `--redownload-images` | Download every image again, even unchanged ones (images you replaced in Steam are still kept) |
+| `--direct-heroic` | Point Epic shortcuts straight at Heroic (`Heroic.exe --no-gui heroic://...`), like Heroic's own "Add to Steam". No install from Steam and no background tracking |
+| `--user <accountId>` | Which Steam user (the folder name under `Steam\userdata`). Default: the only user, or the one last signed in |
+| `--steam-path <dir>` | Steam folder. Default: from the registry (`HKCU\Software\Valve\Steam\SteamPath`), else `C:\Program Files (x86)\Steam` |
+| `--heroic-exe <file>` | Heroic.exe. Default: found from Windows' installed-programs list, then the usual install folders |
+| `--heroic-data <dir>` | Heroic's data folder. Default: `%APPDATA%\heroic` |
