@@ -443,7 +443,7 @@ HeroicSteamSync --help
      program, folder, launch options, overlay and controller switches, and the id that follows from them.
      Anything different is updated; the hidden flag, last-played time and any other field stay as they are.
 7. **If Steam is running** and something must be written: run
-   `steam.exe -shutdown` and wait up to 30 seconds. Steam is never killed. Steam rewrites `shortcuts.vdf` when it
+   `steam.exe -shutdown` and wait up to 60 seconds. Steam is never killed. Steam rewrites `shortcuts.vdf` when it
    exits, so writing while it runs would be lost.
 8. **Write `shortcuts.vdf`:** backup first, then write to a temporary file and swap it in, so the file is never
    half-written.
