@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/adaddariodev/sync-games-to-Steam/blob/main/docs/troubleshooting.md
+    about: Answers to the most common problems.
+  - name: Report a security vulnerability
+    url: https://github.com/adaddariodev/sync-games-to-Steam/security/advisories/new
+    about: Please report security problems privately, not as a public issue.

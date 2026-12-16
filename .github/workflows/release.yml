@@ -65,8 +65,8 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP "e2e"
           $cfg = "$root\Steam\userdata\123\config"
           New-Item -ItemType Directory -Force "$cfg\cloudstorage", "$root\heroic\store_cache", "$root\heroic\legendaryConfig\legendary" | Out-Null
-          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/user_shortcuts.vdf "$cfg\shortcuts.vdf"
-          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/user_collections_synced.json "$cfg\cloudstorage\cloud-storage-namespace-1.json"
+          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/shortcuts.vdf "$cfg\shortcuts.vdf"
+          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/collections_synced.json "$cfg\cloudstorage\cloud-storage-namespace-1.json"
           Set-Content "$root\heroic\store_cache\legendary_library.json" '{"library":[{"app_name":"Curry","title":"ABZU","is_installed":false,"install":{"is_dlc":false},"runner":"legendary"}]}'
           New-Item -ItemType File "$root\Heroic.exe" | Out-Null
 

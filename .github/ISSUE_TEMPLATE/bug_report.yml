@@ -1,0 +1,47 @@
+name: Bug report
+description: Something doesn't work as described in the documentation
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please check [Troubleshooting](https://github.com/adaddariodev/sync-games-to-Steam/blob/main/docs/troubleshooting.md) first.
+        **Privacy:** logs can contain your Windows user name and Steam account id. Remove what you don't want to share, and never post your Steam Web API key.
+  - type: input
+    id: version
+    attributes:
+      label: HeroicSteamSync version
+      description: The first line of `HeroicSteamSync.exe --help`
+      placeholder: "0.6.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: launcher
+    attributes:
+      label: Which launcher is involved?
+      multiple: true
+      options:
+        - Epic Games (Heroic)
+        - Ubisoft Connect
+        - EA app
+        - Steam itself
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The relevant part of `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`, or the console output.
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Windows and Heroic versions
+      placeholder: "Windows 11 24H2, Heroic 2.x"

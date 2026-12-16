@@ -1,0 +1,47 @@
+name: CI
+
+# Builds and tests every pull request.
+# Pushes to main are handled by release.yml, which also tests before releasing.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build -c Release -warnaserror
+
+      - name: Test
+        run: dotnet run --project tests/HeroicSteamSync.Tests -c Release --no-build
+
+      - name: Publish the exe
+        if: runner.os == 'Windows'
+        run: dotnet publish src/HeroicSteamSync -c Release -r win-x64 -o publish
+
+      - name: Smoke test the exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./publish/HeroicSteamSync.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "exe failed to start" }
