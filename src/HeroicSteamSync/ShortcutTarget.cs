@@ -2,10 +2,13 @@ using HeroicSteamSync.Heroic;
 
 namespace HeroicSteamSync;
 
-/// <summary>What every Epic shortcut in Steam points at.</summary>
+/// <summary>What the shortcuts in Steam point at.</summary>
 public sealed record ShortcutTarget(string Exe, string StartDir, string LaunchPrefix)
 {
-    public string LaunchOptionsFor(string appName) => LaunchPrefix + $"\"heroic://launch?appName={appName}&runner=legendary\"";
+    public string LaunchOptionsFor(string appName) => LaunchOptionsForUrl(Library.LibraryGame.EpicUrl(appName));
+
+    /// <summary>Launch options for any launcher link: heroic://, uplay://, origin2://.</summary>
+    public string LaunchOptionsForUrl(string url) => LaunchPrefix + $"\"{url}\"";
 
     /// <summary>
     /// This tool itself ("HeroicSteamSync.exe play heroic://..."). The heroic:// link stays in the launch options,

@@ -20,6 +20,12 @@ public static partial class Launcher
         var appName = HeroicInstall.AppNameFromHeroicShortcut($"\"{heroicUrl}\"")
             ?? throw new ArgumentException($"Not a Heroic Epic link: {heroicUrl}");
 
+        // Epic games run by Ubisoft Connect or the EA app: Heroic's legendary.exe opens that launcher signed in
+        // with your Epic account ("legendary launch <game> --ubisoft/--origin"); the launcher installs and starts it.
+        var info = GameInfo(heroic, appName);
+        if (info?.ThirdPartyManagedApp is { } thirdParty)
+            return PlayThirdParty(heroic, appName, info.Title, thirdParty);
+
         var installed = heroic.ReadInstalled();
         if (!installed.TryGetValue(appName, out var game))
         {
@@ -34,6 +40,73 @@ public static partial class Launcher
             Console.ReadLine();
         }
         return LaunchAndWait(heroic, heroicUrl, game.InstallPath);
+    }
+
+    /// <summary>
+    /// Ubisoft Connect (uplay://launch/&lt;id&gt;/0) and EA app (origin2://game/launch?offerIds=...) shortcuts: opens the
+    /// link, which makes the launcher start the game (or offer to install it), and stays alive while the game runs.
+    /// </summary>
+    public static int PlayUrl(string url)
+    {
+        string? dir = null;
+        var uplay = Regex.Match(url, "^uplay://launch/(\\d+)");
+        var origin = Regex.Match(url, "^origin2://game/launch\\?offerIds=([^&]+)");
+        if (uplay.Success) dir = Library.UbisoftLibrary.InstallDirOf(uplay.Groups[1].Value);
+        else if (origin.Success) dir = Library.EaLibrary.InstallDirOf(Uri.UnescapeDataString(origin.Groups[1].Value));
+        else if (!url.StartsWith("link2ea://", StringComparison.Ordinal))
+            throw new ArgumentException($"Not a Ubisoft Connect or EA app link: {url}");
+
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Console.WriteLine($"Could not open {url}: {ex.Message}");
+            Console.WriteLine(uplay.Success ? "Is Ubisoft Connect installed?" : "Is the EA app installed?");
+            Pause();
+            return 1;
+        }
+        if (OperatingSystem.IsWindows()) FreeConsole();
+        if (dir is not null) WaitForGame(null, dir, TimeSpan.FromMinutes(3)); // launchers can take a while (updates, sign-in)
+        return 0;
+    }
+
+    private static int PlayThirdParty(HeroicInstall heroic, string appName, string title, string launcher)
+    {
+        var t = launcher.Trim().ToLowerInvariant();
+        bool ea = t.Contains("origin") || t.Contains("ea app") || t == "ea"; // Heroic: "origin" / "the ea app"
+        string launcherName = ea ? "the EA app" : "Ubisoft Connect";
+        Console.Title = title;
+        Console.WriteLine($"{title} is run by {launcherName}: opening it, signed in with your Epic account...");
+        if (!File.Exists(heroic.LegendaryExe))
+        {
+            Console.WriteLine($"Heroic's legendary.exe was not found at {heroic.LegendaryExe}. Start the game from Heroic instead.");
+            Pause();
+            return 1;
+        }
+        var psi = new ProcessStartInfo(heroic.LegendaryExe) { UseShellExecute = false, RedirectStandardInput = true };
+        foreach (var a in new[] { "launch", appName, ea ? "--origin" : "--ubisoft" }) psi.ArgumentList.Add(a);
+        psi.Environment["LEGENDARY_CONFIG_PATH"] = heroic.LegendaryConfigDir;
+        using (var proc = Process.Start(psi)!)
+        {
+            proc.StandardInput.Close();
+            if (!proc.WaitForExit(120_000)) { try { proc.Kill(entireProcessTree: true); } catch { } }
+            if (proc.HasExited && proc.ExitCode != 0)
+            {
+                Console.WriteLine($"legendary could not open {launcherName} (exit code {proc.ExitCode}). Is {launcherName} installed, " +
+                                  "and are you signed in to Epic in Heroic?");
+                Pause();
+                return 1;
+            }
+        }
+        if (OperatingSystem.IsWindows()) FreeConsole();
+        string? dir = !ea && heroic.ReadMetadata(appName)?.UbisoftGameId is { } id ? Library.UbisoftLibrary.InstallDirOf(id) : null;
+        if (dir is not null) WaitForGame(null, dir, TimeSpan.FromMinutes(3));
+        return 0;
+    }
+
+    private static EpicGame? GameInfo(HeroicInstall heroic, string appName)
+    {
+        try { return heroic.ReadLibrary().FirstOrDefault(g => g.AppName == appName); }
+        catch (Exception) { return null; }
     }
 
     // ------------------------------------------------------------------ launch
@@ -56,20 +129,29 @@ public static partial class Launcher
         // Heroic stays alive until the game ends when it was started by us. If it was already open, this
         // process quits at once and the running window starts the game, so we also watch for processes
         // running from the game's folder (the way Playnite tracks Epic games).
+        WaitForGame(heroicProcess, installPath, TimeSpan.FromSeconds(90));
+        return 0;
+    }
+
+    /// <summary>
+    /// Returns when the game has closed: no process runs from its folder any more (and the helper process, if any,
+    /// has ended). Gives up when the game hasn't appeared within <paramref name="appearTimeout"/>.
+    /// </summary>
+    private static void WaitForGame(Process? helper, string? installPath, TimeSpan appearTimeout)
+    {
         var started = DateTime.UtcNow;
         bool seenGame = false;
         int emptyPolls = 0;
         while (true)
         {
             Thread.Sleep(2000);
-            bool heroicAlive = heroicProcess is { HasExited: false };
+            bool helperAlive = helper is { HasExited: false };
             bool gameAlive = !string.IsNullOrEmpty(installPath) && AnyProcessUnder(installPath);
             if (gameAlive) { seenGame = true; emptyPolls = 0; continue; }
-            if (heroicAlive) continue;
+            if (helperAlive) continue;
             if (seenGame) { if (++emptyPolls >= 3) break; continue; }            // game closed
-            if (DateTime.UtcNow - started > TimeSpan.FromSeconds(90)) break;      // game never appeared
+            if (DateTime.UtcNow - started > appearTimeout) break;               // game never appeared
         }
-        return 0;
     }
 
     private static bool IsHeroicRunning() => Process.GetProcessesByName("Heroic").Length > 0;
@@ -160,7 +242,7 @@ public static partial class Launcher
 
         Console.WriteLine($"{title} is installed.");
         RunPrerequisite(heroic, appName);
-        Console.WriteLine("Steam's \"Epic Games - Installed\" collection updates the next time you run the sync.");
+        Console.WriteLine("Steam's \"Installed\" collection updates the next time you run the sync.");
         return 0;
     }
 

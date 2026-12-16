@@ -4,6 +4,7 @@
 it is installed or not, and lets you install and play those games from Steam without the Epic Games Launcher.
 It uses [Heroic Games Launcher](https://heroicgameslauncher.com) (open source, with
 [Legendary](https://github.com/legendary-gl/legendary) inside) as the only Epic component on your PC.
+It also adds the games installed with **Ubisoft Connect** and the **EA app**.
 
 - **Play** on an installed Epic game in Steam starts it through Heroic.
 - **Play** on a game you own but haven't installed opens a console window: you choose the folder, it downloads
@@ -12,6 +13,9 @@ It uses [Heroic Games Launcher](https://heroicgameslauncher.com) (open source, w
   installed. An **"Epic Games"** collection lists all of them.
 - Every Epic game that is also sold on Steam gets a **"Steam Store" note** with the link to its Steam Store page.
 - Every game gets its cover, header, hero and logo images.
+- Before syncing, a short **menu** asks which launchers to sync (Ubisoft Connect, EA app, Epic, or all) and
+  whether to skip games you already have on Steam or keep every copy. See [The sync menu](#the-sync-menu).
+- **Apps** in your Epic library, such as Discord, are left out.
 
 Windows only. One small `.exe`, no .NET install needed.
 
@@ -22,16 +26,18 @@ Windows only. One small `.exe`, no .NET install needed.
 1. [What you get, and what you don't](#what-you-get-and-what-you-dont)
 2. [Setup](#setup)
 3. [Running it](#running-it)
-4. [Playing and installing from Steam](#playing-and-installing-from-steam)
-5. [Installed or not: how it appears in Steam](#installed-or-not-how-it-appears-in-steam)
-6. [Steam Store notes](#steam-store-notes)
-7. [Command reference](#command-reference)
-8. [How it works](#how-it-works)
-9. [What it changes on your PC, and how to undo it](#what-it-changes-on-your-pc-and-how-to-undo-it)
-10. [Troubleshooting](#troubleshooting)
-11. [Known limits](#known-limits)
-12. [Building and releasing](#building-and-releasing)
-13. [Credits and license](#credits-and-license)
+4. [The sync menu](#the-sync-menu)
+5. [Ubisoft Connect and EA app](#ubisoft-connect-and-ea-app)
+6. [Playing and installing from Steam](#playing-and-installing-from-steam)
+7. [Installed or not: how it appears in Steam](#installed-or-not-how-it-appears-in-steam)
+8. [Steam Store notes](#steam-store-notes)
+9. [Command reference](#command-reference)
+10. [How it works](#how-it-works)
+11. [What it changes on your PC, and how to undo it](#what-it-changes-on-your-pc-and-how-to-undo-it)
+12. [Troubleshooting](#troubleshooting)
+13. [Known limits](#known-limits)
+14. [Building and releasing](#building-and-releasing)
+15. [Credits and license](#credits-and-license)
 
 ---
 
@@ -42,7 +48,8 @@ Windows only. One small `.exe`, no .NET install needed.
 | All your Epic games in the Steam library, with artwork | Hours and achievements on your **Steam profile**: Steam records those only for games you own on Steam |
 | Install an Epic game by pressing Play in Steam | Downloads shown inside Steam's own download page: the progress is in a console window |
 | Play from Steam, with "Playing" status for your friends | Steam's built-in installed filter (left panel): Steam shows every non-Steam game as installed there (your **Installed** collection is kept accurate instead, see [below](#installed-or-not-how-it-appears-in-steam)) |
-| An "Epic Games" collection, and your "Installed" collection kept accurate | Support for EA app or Ubisoft Connect games sold on Epic (skipped by default; they need those launchers) |
+| An "Epic Games" collection, and your "Installed" collection kept accurate | Ubisoft Connect or EA app games you own but haven't installed (those launchers keep that list on their servers; only installed ones are found) |
+| Ubisoft Connect and EA app games installed on this PC, started through their launcher | A PC without those launchers: their games still need them to run |
 | No Epic Games Launcher | A PC without Heroic: Heroic stays installed as the Epic sign-in and download engine |
 
 ---
@@ -76,8 +83,9 @@ Windows SmartScreen may warn the first time, because the exe is not code-signed.
 
 ### 3. First sync
 
-**Double-click `HeroicSteamSync.exe`.** That's all. If Steam is open, the tool closes it cleanly, syncs, and
-starts it again. The window stays open at the end until you press Enter, so you can read what it did, and the
+**Double-click `HeroicSteamSync.exe`** and answer the two questions of the [menu](#the-sync-menu) by typing a
+number and pressing Enter (Enter alone keeps the choice shown in brackets). If Steam is open, the tool closes it
+cleanly, syncs, and starts it again. The window stays open at the end until you press Enter, so you can read what it did, and the
 same output is saved to `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`.
 
 From a terminal you can also preview first:
@@ -116,12 +124,18 @@ Run the sync again when:
 A typical run:
 
 ```text
-Heroic library: 163 games (12 installed), 41 DLC ignored.
+Syncing: Ubisoft Connect, EA app, Epic Games - every copy from every launcher
+Epic library (Heroic): 163 games (12 installed), 1 apps, 1 run by Ubisoft Connect / the EA app, 41 DLC ignored.
+Ubisoft Connect: 1 installed games on this PC.
+EA app: 0 installed games on this PC.
 Steam user: 12345678   shortcuts: C:\Program Files (x86)\Steam\userdata\12345678\config\shortcuts.vdf
 Shortcuts run: "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe" play ...
-  - skip Anno 1800: needs the ubisoftconnect launcher (use --include-third-party to add anyway)
+Looking up the Steam versions of 165 games (remembered after the first time)...
+  - skip Assassin's Creed Valhalla: already in Steam as "Assassins Creed: Valhalla", a shortcut to its game folder
+  + add  SKULL AND BONES™  (not installed)  [Ubisoft Connect]
   + add  Hades  (not installed)
-Already in Steam: 162 (to update: 0). To add: 1. To remove: 0.
+  x remove Discord (an app, not a game)
+Already in Steam: 162 (to update: 0). To add: 2. To remove: 1.
 Steam is open: asking it to close (steam -shutdown), it will be started again at the end...
 Wrote ...\shortcuts.vdf (backup in ...\HeroicSteamSync\backups\20261211-101500).
 Images: 4 written, 648 already up to date, 0 kept (changed by you in Steam), 0 failed.
@@ -140,6 +154,105 @@ Your own choices stay: a game you hid in Steam stays hidden, and an image you re
 
 **Exit codes:** `0` done · `1` error (message shown) · `2` Steam is running and `--no-restart-steam` was given ·
 `3` Steam didn't close within 60 seconds (nothing was changed).
+
+---
+
+## The sync menu
+
+When you start the sync by hand (double-click or a terminal), it asks two questions first:
+
+```text
+How do you want to sync your games?
+  1. Agree to sync games from Ubisoft Connect
+  2. Agree to sync games from EA App
+  3. Agree to sync games from Epic Games Launcher
+  4. Sync all
+Type the number(s) of your choice, e.g. 1 3, then press Enter [4]:
+
+Games you already have on Steam, or in more than one launcher:
+  1. Sync only games I don't have on Steam (one copy of each game)
+  2. Sync multiple copies from different launchers
+Type 1 or 2, then press Enter [2]:
+```
+
+- **Several launchers:** type several numbers (`1 3`, `1,3` or `13`). `4` is all three.
+- **Enter alone** keeps the answer in brackets: your last answer, remembered in
+  `%LOCALAPPDATA%\HeroicSteamSync\settings.json`. The first time it is `4` and `2`, which is what 0.5 did.
+- **A launcher you don't pick is left as it is:** its games are not added, and the shortcuts an earlier sync made
+  for it are not updated or removed.
+- **Epic games run by Ubisoft Connect or the EA app** (bought on Epic, such as SKULL AND BONES™) belong to choice 1
+  or 2, because those launchers run them; see [below](#ubisoft-connect-and-ea-app).
+
+### 1. Only games you don't have on Steam
+
+- **Games you have on Steam are left out.** A game counts as "on Steam" when its Steam version (found as for the
+  [Steam Store notes](#steam-store-notes)) is one of your Steam games. A shortcut that an earlier sync added for such
+  a game is **removed** (with a backup, and listed as `x remove ... (you have it on Steam)`).
+- **One copy of each game** across Epic, Ubisoft Connect, the EA app and the non-Steam games already in your
+  library. Copies are the same game when they have the same Steam version or the same title (letters and digits
+  only, so `Assassin's Creed® Valhalla` and `Assassins Creed: Valhalla` match). Which copy stays:
+  1. a shortcut already in Steam that this tool didn't make (yours, BoilR's...);
+  2. an installed copy;
+  3. a copy the tool already synced;
+  4. Epic, then Ubisoft Connect, then the EA app.
+
+  The others are skipped (`you also have it from Ubisoft Connect`), or removed if an earlier sync had added them.
+
+**Which Steam games you have.** Without help the tool only knows the Steam games **installed or played on this
+PC** (`steamapps\libraryfolders.vdf` and your `localconfig.vdf`). A game you own on Steam but never installed or
+started here is not known, and its Epic copy is still added. For your whole Steam library, give the tool a
+**Steam Web API key**:
+
+1. Open <https://steamcommunity.com/dev/apikey> signed in to Steam, enter any domain name (e.g. `localhost`),
+   accept the terms and copy the key.
+2. Paste it when the menu asks for it (the first time you pick 1), or run once with
+   `--steam-api-key <key>`. It is saved in `settings.json` (plain text, readable by your Windows account).
+   Remove it with `--steam-api-key ""`.
+
+With the key, the list comes from Steam's `IPlayerService/GetOwnedGames`, including free games you played.
+
+### 2. Multiple copies
+
+Every copy from every picked launcher gets its own shortcut, as in 0.5. When two launchers have the same game, the
+second copy's name gets its store in brackets, e.g. `Far Cry 3 (Ubisoft Connect)`: Steam identifies a non-Steam
+game by its program and name, so two shortcuts with the same name would collide. A shortcut you or another tool
+made for the same installed game (pointing into its game folder, or BoilR's `uplay://` shortcut) still counts as
+that copy, so it is not added twice.
+
+### Without the menu
+
+The menu is skipped when the input isn't a keyboard (scheduled tasks, scripts) or with `--no-menu`; the last
+answers are used. The options `--sources`, `--one-copy` / `--all-copies` and `--steam-api-key` answer the questions
+from the command line, and are remembered too:
+
+```powershell
+.\HeroicSteamSync.exe --sources epic,ubisoft --one-copy
+.\HeroicSteamSync.exe --sources all --all-copies --no-pause
+```
+
+---
+
+## Ubisoft Connect and EA app
+
+| | Ubisoft Connect | EA app |
+|---|---|---|
+| Games found | Installed ones: `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` with an existing `InstallDir`, named by the `Uplay Install <id>` uninstall entry (as BoilR does) | Installed ones: every game folder with `__Installer\installerdata.xml` (title and content ids), found from the uninstall entries, the EA app's download folder setting and the usual `EA Games` folders |
+| The shortcut runs | `HeroicSteamSync.exe play "uplay://launch/<id>/0"` | `HeroicSteamSync.exe play "origin2://game/launch?offerIds=<content ids>&autoDownload=1"` |
+| Play | Opens the link: Ubisoft Connect starts the game. The tool stays running while a program from the game's folder runs, so Steam shows you as playing | The same, with the EA app |
+| Images | Steam's library images of the game's Steam version, when it is sold on Steam | The same |
+
+**Owned but not installed** Ubisoft Connect and EA app games are not found: both launchers keep that list only on
+their servers, behind your sign-in. Install the game in its launcher, then sync.
+
+**Epic games run by Ubisoft Connect or the EA app** (Epic's catalog names a "third-party managed" launcher; in your
+library: SKULL AND BONES™) keep Heroic's link like every Epic game, so they stay in the **Epic Games** collection.
+Play runs Heroic's `legendary.exe launch <id> --ubisoft` (or `--origin`), which opens Ubisoft Connect (or the EA
+app) signed in with your Epic account; that launcher installs the game if needed and starts it. When Ubisoft
+Connect has installed the same game, it isn't added a second time from the Ubisoft Connect list.
+
+**Apps:** Epic sells some apps (Discord, ...). Epic's catalog files them under *software* without the *games*
+category (Legendary's `metadata\<id>.json`), so the sync leaves them out and removes a shortcut an earlier sync made
+for them. `--include-apps` adds them anyway.
 
 ---
 
@@ -253,9 +366,10 @@ Steam Store: https://store.steampowered.com/app/384190/
 ## Command reference
 
 ```text
-HeroicSteamSync [sync] [options]    add your Epic games to Steam / update them (default)
-HeroicSteamSync list   [options]    show your Epic library: [installed] or [ owned ]
-HeroicSteamSync play <heroic-link>  what the Steam shortcuts run (install if needed, then play)
+HeroicSteamSync [sync] [options]    add your games to Steam / update them (default)
+HeroicSteamSync list   [options]    show the games of each launcher: [installed] or [ owned ]
+HeroicSteamSync play <link>         what the Steam shortcuts run: heroic:// (install if needed, then play),
+                                    uplay:// or origin2://
 HeroicSteamSync --help
 ```
 
@@ -269,11 +383,16 @@ HeroicSteamSync --help
 | `--keep-uninstalled-in-installed` | Don't touch your `Installed` collection |
 | `--collection <name>` | Name of the collection with all Epic games (default `Epic Games`) |
 | `--no-collection` | Don't create or update that collection |
-| `--include-third-party` | Also add Epic games managed by the EA app or Ubisoft Connect (they still need those launchers) |
-| `--prune` | Remove Epic shortcuts for games that are no longer in your Epic library |
+| `--sources <list>` | Which launchers: `epic`, `ubisoft`, `ea` or `all`, comma separated (menu choices 3, 1, 2, 4) |
+| `--one-copy` | Only games you don't have on Steam, one copy of each game (menu choice 1) |
+| `--all-copies` | Every copy from every launcher (menu choice 2) |
+| `--steam-api-key <key>` | Check your whole Steam library for `--one-copy`; saved. `""` removes it |
+| `--no-menu` | Don't ask; use the last answers |
+| `--include-apps` | Also add apps from your Epic library (Discord, ...) |
+| `--prune` | Remove shortcuts of Epic games no longer in your library and of Ubisoft Connect / EA app games no longer installed (picked launchers only) |
 | `--no-art` | Don't download or check images |
 | `--redownload-images` | Download every image again, even unchanged ones (images you replaced in Steam are still kept) |
-| `--direct-heroic` | Point shortcuts straight at Heroic (`Heroic.exe --no-gui heroic://...`), like Heroic's own "Add to Steam". No install from Steam and no background tracking |
+| `--direct-heroic` | Point Epic shortcuts straight at Heroic (`Heroic.exe --no-gui heroic://...`), like Heroic's own "Add to Steam". No install from Steam and no background tracking |
 | `--user <accountId>` | Which Steam user (the folder name under `Steam\userdata`). Default: the only user, or the one last signed in |
 | `--steam-path <dir>` | Steam folder. Default: from the registry (`HKCU\Software\Valve\Steam\SteamPath`), else `C:\Program Files (x86)\Steam` |
 | `--heroic-exe <file>` | Heroic.exe. Default: found from Windows' installed-programs list, then the usual install folders |
@@ -313,9 +432,12 @@ HeroicSteamSync --help
    and their order, so entries the tool doesn't change are written back byte-for-byte. Unknown value types stop
    the sync rather than risk damaging the file.
 6. **Plan:**
-   - skip DLC (they're installed with their game);
-   - skip games managed by the EA app or Ubisoft Connect (unless `--include-third-party`);
-   - skip games already in Steam through the Epic launcher, for example added by BoilR;
+   - take only the launchers picked in the menu;
+   - skip DLC (they're installed with their game) and apps (Epic's *software* category, e.g. Discord);
+   - skip games already in Steam through the Epic launcher or Ubisoft Connect (for example added by BoilR), or
+     through a shortcut that points into the game's folder;
+   - with "only games I don't have on Steam": skip games you have on Steam and keep one copy of each game
+     ([details](#1-only-games-you-dont-have-on-steam));
    - recognise games already added by this tool or by Heroic's "Add to Steam", so nothing is added twice;
    - games already in Steam are compared with what a first sync would write: name (Epic's current title),
      program, folder, launch options, overlay and controller switches, and the id that follows from them.
@@ -325,7 +447,8 @@ HeroicSteamSync --help
    exits, so writing while it runs would be lost.
 8. **Write `shortcuts.vdf`:** backup first, then write to a temporary file and swap it in, so the file is never
    half-written.
-9. **Images:** for every Epic shortcut, download the images it doesn't have yet into `config\grid`:
+9. **Images:** for every synced shortcut, download the images it doesn't have yet into `config\grid`
+   (Ubisoft Connect and EA app games: Steam's own library images of their Steam version):
 
    | File | Steam uses it for | Source (Epic image from Heroic's cache) |
    |---|---|---|
@@ -391,6 +514,11 @@ legendary.exe install <id> -y --platform Windows --base-path <folder> --skip-dlc
 | File | Role |
 |---|---|
 | `Program.cs` | Command line: `sync`, `list`, `play`, options |
+| `Menu.cs` | The sync menu and `settings.json` |
+| `Library/LibraryGame.cs` | One game from any launcher; recognises the tool's own shortcuts |
+| `Library/EpicLibrary.cs` | Heroic library → games (apps, Ubisoft/EA-run Epic games) |
+| `Library/UbisoftLibrary.cs`, `Library/EaLibrary.cs` | Installed Ubisoft Connect and EA app games |
+| `Steam/SteamOwnership.cs` | Which Steam games you have (local files or the Steam Web API) |
 | `Sync.cs` | Plans and applies the sync; backups, atomic writes, Steam stop/start, image renames |
 | `Launcher.cs` | `play`: launch through Heroic and wait; console install with progress, checks, prerequisites |
 | `ShortcutTarget.cs` | What shortcuts point to (this exe, `dotnet` + dll, or Heroic directly) |
@@ -416,6 +544,7 @@ legendary.exe install <id> -y --platform Windows --base-path <folder> --skip-dlc
 | `Steam\userdata\<id>\2371090\remote\notes_shortcut_<name>` | Sync: the Steam Store note is added or updated | No. Only the tool's own note changes; your notes in the file stay |
 | `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json` | Sync: which Steam app each Epic game is | n/a |
 | `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log` | Every sync: its output | n/a |
+| `%LOCALAPPDATA%\HeroicSteamSync\settings.json` | Sync: your menu answers and Steam Web API key | n/a |
 | `%APPDATA%\heroic\legendaryConfig\legendary\...` | Installing a game from Steam (through Heroic's legendary.exe) | n/a, this is Heroic's normal data |
 | Your chosen install folder | Installing a game from Steam | n/a |
 
@@ -448,6 +577,10 @@ shortcuts in Steam (right-click → Manage → Remove non-Steam game from your l
 | Shortcuts stopped working after moving or deleting the exe | Put the exe back, or run the sync from its new location |
 | A collection is empty after a sync | Check the log, then open an issue |
 | SmartScreen blocks the exe | More info → Run anyway (the exe isn't code-signed) |
+| An Epic copy is added although you own the game on Steam | Without a Steam Web API key only the Steam games installed or played on this PC are known; add a key ([how](#1-only-games-you-dont-have-on-steam)) |
+| A Ubisoft Connect or EA app game is missing | Only installed games are found. Check it's installed in that launcher, then sync |
+| Play on a Ubisoft Connect / EA app game does nothing | Make sure that launcher is installed and you're signed in to it |
+| `--one-copy` removed a shortcut you wanted | Run with `--all-copies` (or answer 2), or restore it from the backup |
 
 ---
 
@@ -459,7 +592,12 @@ shortcuts in Steam (right-click → Manage → Remove non-Steam game from your l
 - **No Steam hours or achievements** for Epic games on your Steam profile.
 - **Heroic must be closed** when you press Play, for overlay and controller support.
 - **Installing from Steam skips DLC** and optional components; use Heroic for those.
-- **EA app and Ubisoft Connect titles** sold on Epic are skipped by default and still need those launchers.
+- **Ubisoft Connect and EA app:** only installed games are found, and they still need their launcher to run.
+  EA app launching (`origin2://` with the content ids from `installerdata.xml`) follows EA's own instructions but
+  was not tested on a PC with EA games.
+- **"Games you have on Steam"** without a Steam Web API key covers only the games installed or played on this PC.
+- **Same game, different titles:** copies are matched by Steam version or exact title (letters and digits); a game
+  sold under different names and not on Steam may be kept twice.
 - **Epic sign-in, updates and cloud saves** are Heroic's: when a game starts, Heroic's settings decide.
 - Steam's collections file format and the `heroic://` link are not documented by Valve or Heroic; a future
   Steam or Heroic update could require changes here.
@@ -510,8 +648,8 @@ Builds are not stored as Actions artifacts, so they don't use the account's Acti
 MIT License, see `LICENSE`.
 
 - [BoilR](https://github.com/PhilipK/BoilR) (MIT/Apache-2.0, © Philip Kristoffersen): the binary `shortcuts.vdf`
-  handling, Steam path and user discovery, the clean `steam -shutdown` restart and the collections format are
-  ported from it. See `THIRD-PARTY-NOTICES.md`.
+  handling, Steam path and user discovery, the clean `steam -shutdown` restart, the collections format and the
+  Ubisoft Connect game discovery are ported from it. See `THIRD-PARTY-NOTICES.md`.
 - [Steam ROM Manager](https://github.com/SteamGridDB/steam-rom-manager): the collection `version` handling follows it.
 - [NSGTT](https://github.com/Phalk/nsgtt-non-steam-game-time-tracker) (file naming of notes for non-Steam games) and
   [SteamyNotes](https://github.com/pengd0t/SteamyNotes) (note layout and link markup): the Steam Store notes follow them.

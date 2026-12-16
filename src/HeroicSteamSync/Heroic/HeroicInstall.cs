@@ -13,6 +13,37 @@ public sealed record EpicGame(
     string? ArtCover,
     string? ArtLogo);
 
+/// <summary>
+/// The parts of Epic's catalog data the tool uses. Epic files apps such as Discord under the categories
+/// "applications" + "software"; games always carry "games". Ubisoft-managed games name their Ubisoft game id.
+/// </summary>
+public sealed record EpicMetadata(IReadOnlyList<string> Categories, string? UbisoftGameId)
+{
+    /// <summary>Known categories without "games": an app (Discord, ...), not a game.</summary>
+    public bool IsApp => Categories.Count > 0 && !Categories.Contains("games", StringComparer.OrdinalIgnoreCase);
+
+    public static EpicMetadata? Parse(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("metadata", out var m) || m.ValueKind != JsonValueKind.Object) return null;
+            var cats = new List<string>();
+            if (m.TryGetProperty("categories", out var c) && c.ValueKind == JsonValueKind.Array)
+                foreach (var x in c.EnumerateArray())
+                    if (x.ValueKind == JsonValueKind.Object && x.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String)
+                        cats.Add(p.GetString()!);
+            string? gameId = null;
+            if (m.TryGetProperty("customAttributes", out var ca) && ca.ValueKind == JsonValueKind.Object &&
+                ca.TryGetProperty("GameID", out var gid) && gid.ValueKind == JsonValueKind.Object &&
+                gid.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String && v.GetString()!.All(char.IsDigit))
+                gameId = v.GetString();
+            return new EpicMetadata(cats, gameId);
+        }
+        catch (JsonException) { return null; }
+    }
+}
+
 /// <summary>Finds Heroic and reads its cached Epic library (store_cache/legendary_library.json).</summary>
 public sealed class HeroicInstall
 {
@@ -32,6 +63,17 @@ public sealed class HeroicInstall
     /// <summary>The legendary.exe Heroic ships (resources\app.asar.unpacked\build\bin\x64\win32).</summary>
     public string LegendaryExe => Path.Combine(Path.GetDirectoryName(ExePath)!, "resources", "app.asar.unpacked",
         "build", "bin", "x64", "win32", "legendary.exe");
+
+    /// <summary>Legendary's cached Epic catalog data for a game: metadata\&lt;app name&gt;.json.</summary>
+    public string MetadataPath(string appName) => Path.Combine(LegendaryConfigDir, "metadata", appName + ".json");
+
+    public EpicMetadata? ReadMetadata(string appName)
+    {
+        var path = MetadataPath(appName);
+        if (!File.Exists(path)) return null;
+        try { return EpicMetadata.Parse(File.ReadAllText(path)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     public sealed record InstalledGame(string AppName, string InstallPath, string Executable, JsonElement? PrereqInfo);
 

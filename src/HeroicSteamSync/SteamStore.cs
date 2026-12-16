@@ -27,30 +27,50 @@ public sealed partial class SteamStore : IDisposable
     {
         _cachePath = Path.Combine(stateDir, "steam-appids.json");
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.5");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.6");
         _get = httpGet ?? GetAsync;
         Load();
     }
 
     public static string StoreUrl(uint appId) => $"https://store.steampowered.com/app/{appId}/";
 
-    public async Task<uint?> ResolveAsync(string epicAppName, string title, CancellationToken ct)
+    /// <summary>Steam's library images of a Steam game, for games whose launcher gives none (Ubisoft Connect, EA app).</summary>
+    public static (string Portrait, string Wide, string Hero, string Logo) LibraryImages(uint appId)
+    {
+        string b = $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{appId}/";
+        return (b + "library_600x900.jpg", b + "header.jpg", b + "library_hero.jpg", b + "logo.png");
+    }
+
+    /// <summary>The same HTTP GET the store lookups use (null = no answer), for other Steam requests.</summary>
+    public Task<string?> Get(string url, CancellationToken ct) => _get(url, ct);
+
+    /// <summary>The Steam app id of any library game: Epic games through GamesDB, then (all) by exact title.</summary>
+    public Task<uint?> ResolveAsync(Library.LibraryGame game, CancellationToken ct) =>
+        game.FromEpic ? ResolveAsync(game.Key, game.Title, ct) : ResolveAsync(null, game.Id, game.Title, ct);
+
+    public Task<uint?> ResolveAsync(string epicAppName, string title, CancellationToken ct) =>
+        ResolveAsync(epicAppName, epicAppName, title, ct);
+
+    private async Task<uint?> ResolveAsync(string? epicAppName, string cacheKey, string title, CancellationToken ct)
     {
         lock (_lock)
-            if (_cache.TryGetValue(epicAppName, out var hit) && (hit.AppId is not null || DateTime.UtcNow - hit.Checked < RecheckMissing))
+            if (_cache.TryGetValue(cacheKey, out var hit) && (hit.AppId is not null || DateTime.UtcNow - hit.Checked < RecheckMissing))
                 return hit.AppId;
 
         uint? found = null;
         bool answered = false;
-        var gamesDb = await _get($"https://gamesdb.gog.com/platforms/epic/external_releases/{Uri.EscapeDataString(epicAppName)}", ct);
-        if (gamesDb is not null) { answered = true; found = FromGamesDb(gamesDb); }
+        if (epicAppName is not null)
+        {
+            var gamesDb = await _get($"https://gamesdb.gog.com/platforms/epic/external_releases/{Uri.EscapeDataString(epicAppName)}", ct);
+            if (gamesDb is not null) { answered = true; found = FromGamesDb(gamesDb); }
+        }
         if (found is null)
         {
             var search = await _get($"https://store.steampowered.com/api/storesearch/?term={Uri.EscapeDataString(title)}&l=english&cc=US", ct);
             if (search is not null) { answered = true; found = FromStoreSearch(search, title); }
         }
         if (answered) // don't remember "not found" when both services were unreachable
-            lock (_lock) _cache[epicAppName] = (found, DateTime.UtcNow);
+            lock (_lock) _cache[cacheKey] = (found, DateTime.UtcNow);
         return found;
     }
 

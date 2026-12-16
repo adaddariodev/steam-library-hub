@@ -1,30 +1,41 @@
 using HeroicSteamSync;
 using HeroicSteamSync.Heroic;
+using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
 
 const string Usage = """
-HeroicSteamSync 0.5 - every game in your Epic library (via Heroic) in Steam, installed or not.
+HeroicSteamSync 0.6 - your games from Epic (via Heroic), Ubisoft Connect and the EA app in Steam.
 
 Usage:
-  HeroicSteamSync [sync] [options]   Add your Epic games to Steam / update them (default command)
-  HeroicSteamSync list   [options]   Show your Epic library and what is installed
-  HeroicSteamSync play <heroic-link> What the Steam shortcuts run: installs the game if needed, then starts it
+  HeroicSteamSync [sync] [options]   Add your games to Steam / update them (default command)
+  HeroicSteamSync list   [options]   Show the games found in each launcher
+  HeroicSteamSync play <link>        What the Steam shortcuts run: heroic:// (installs the Epic game if
+                                     needed, then starts it), uplay:// or origin2:// links
+
+When started by hand, sync first asks which launchers to sync and whether to skip games you already
+have on Steam. Pressing Enter keeps your last answer. These options answer instead:
+  --sources <list>              epic, ubisoft, ea or all, comma separated (menu choices 3, 1, 2, 4)
+  --one-copy                    Only games you don't have on Steam, one copy of each game
+  --all-copies                  Every copy from every launcher
+  --steam-api-key <key>         Check your whole Steam library (https://steamcommunity.com/dev/apikey);
+                                saved for next time. Without it: the Steam games installed or played on this PC
+  --no-menu                     Don't ask; use the last answers (default: all launchers, all copies)
 
 Sync options:
   --dry-run                     Show what would change; write nothing
   --no-restart-steam            If Steam is open, stop instead of closing and restarting it
-  --hide-uninstalled-in <name>  Also keep not-installed Epic games out of this collection of yours
+  --hide-uninstalled-in <name>  Also keep not-installed games out of this collection of yours
                                 (can be repeated). Your dynamic "Installed" collection is always handled.
   --keep-uninstalled-in-installed  Don't touch your "Installed" collection
   --collection <name>           Name of the collection with all Epic games (default "Epic Games")
   --no-collection               Don't create or update that collection
   --no-store-notes              Don't add the "Steam Store" link note to the games
   --no-pause                    Don't wait for Enter at the end when started by double-click
-  --include-third-party         Also add Epic games that need the EA app or Ubisoft Connect
-  --prune                       Remove Epic shortcuts for games no longer in your library
+  --include-apps                Also add apps from your Epic library (Discord, ...); left out by default
+  --prune                       Remove shortcuts of games no longer in your library / no longer installed
   --no-art                      Don't download library images
   --redownload-images           Download all images again (images you changed in Steam are still kept)
-  --direct-heroic               Point shortcuts straight at Heroic (no install from Steam)
+  --direct-heroic               Point Epic shortcuts straight at Heroic (no install from Steam)
   --user <accountId>            Steam user (folder name under Steam\userdata)
   --steam-path <dir>            Steam folder (default: from the registry)
   --heroic-exe <file>           Heroic.exe (default: found automatically)
@@ -66,9 +77,10 @@ try
 
     bool dryRun = Flag("--dry-run");
     Flag("--restart-steam"); // still accepted: restarting Steam is now the default
+    Flag("--include-third-party"); // still accepted: Epic games run by Ubisoft Connect / the EA app follow menu choices 1 and 2
     bool noRestart = Flag("--no-restart-steam");
     bool noNotes = Flag("--no-store-notes");
-    bool thirdParty = Flag("--include-third-party");
+    bool includeApps = Flag("--include-apps");
     bool prune = Flag("--prune");
     bool noArt = Flag("--no-art");
     bool redownload = Flag("--redownload-images");
@@ -78,38 +90,76 @@ try
     bool keepInInstalled = Flag("--keep-uninstalled-in-installed");
     var hideIn = new List<string>();
     for (string? h; (h = Value("--hide-uninstalled-in")) is not null;) hideIn.Add(h);
+    string? sourcesArg = Value("--sources");
+    bool oneCopyFlag = Flag("--one-copy");
+    bool allCopiesFlag = Flag("--all-copies");
+    string? apiKeyArg = Value("--steam-api-key");
+    bool noMenu = Flag("--no-menu");
     string? user = Value("--user");
     string? steamPath = Value("--steam-path");
     string? heroicExe = Value("--heroic-exe");
     string? heroicData = Value("--heroic-data");
 
-    var heroic = HeroicInstall.Locate(heroicExe, heroicData);
+    HeroicInstall? TryHeroic(bool required)
+    {
+        try { return HeroicInstall.Locate(heroicExe, heroicData); }
+        catch (FileNotFoundException) when (!required) { return null; }
+    }
 
     if (command == "play")
     {
-        var link = argsList.FirstOrDefault(a => a.StartsWith("heroic://", StringComparison.Ordinal));
-        if (link is null) { Console.Error.WriteLine("play needs a heroic://launch?appName=...&runner=legendary link."); return 1; }
-        return Launcher.Play(heroic, link);
+        var link = argsList.FirstOrDefault(a => a.Contains("://", StringComparison.Ordinal));
+        if (link is null) { Console.Error.WriteLine("play needs a heroic://, uplay:// or origin2:// link."); return 1; }
+        if (link.StartsWith("heroic://", StringComparison.Ordinal)) return Launcher.Play(TryHeroic(required: true)!, link);
+        return Launcher.PlayUrl(link);
     }
 
     if (argsList.Count > 0) { Console.Error.WriteLine($"Unknown argument(s): {string.Join(" ", argsList)}\n\n{Usage}"); return 1; }
 
     if (command == "list")
     {
-        var installed = File.Exists(heroic.InstalledJsonPath) ? heroic.ReadInstalled().Keys.ToHashSet() : null;
-        var lib = heroic.ReadLibrary().Where(g => !g.IsDlc).OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var g in lib)
+        var heroicForList = TryHeroic(required: false);
+        var listOptions = new SyncOptions();
+        var all = Sync.ReadLibrary(heroicForList, listOptions, out var summary);
+        foreach (var g in all.OrderBy(g => g.Source).ThenBy(g => g.Title, StringComparer.OrdinalIgnoreCase))
         {
-            bool isInstalled = installed?.Contains(g.AppName) ?? g.IsInstalled;
-            Console.WriteLine($"{(isInstalled ? "[installed]" : "[ owned   ]")} {g.Title}  ({g.AppName}){(g.ThirdPartyManagedApp is null ? "" : $"  needs {g.ThirdPartyManagedApp}")}");
+            string state = g.IsInstalled ? "[installed]" : "[ owned   ]";
+            string extra = g.IsApp ? "  (app, not synced)" : g.FromEpic && g.Source != GameSource.Epic ? $"  (Epic, runs in {LibraryGame.LauncherLabel(g.Source)})" : "";
+            Console.WriteLine($"{state} {LibraryGame.LauncherLabel(g.Source),-15} {g.Title}  ({g.Key}){extra}");
         }
-        Console.WriteLine($"{lib.Count} games.");
+        if (heroicForList is null) Console.WriteLine("Heroic was not found, so no Epic games are listed.");
+        Console.WriteLine(summary);
         return 0;
     }
     if (command != "sync") { Console.Error.WriteLine($"Unknown command '{command}'.\n\n{Usage}"); return 1; }
 
-    var target = directHeroic ? ShortcutTarget.DirectHeroic(heroic) : ShortcutTarget.Self();
-    WarnIfTemporaryLocation(target);
+    // ---- the menu: which launchers, and one copy or every copy
+    string stateDir = SyncOptions.DefaultStateDir();
+    var settings = Settings.Load(stateDir);
+    bool interactive = !noMenu && !Console.IsInputRedirected;
+    HashSet<GameSource> sources;
+    if (sourcesArg is not null)
+        sources = Menu.ParseSourceList(sourcesArg) ?? throw new ArgumentException("--sources takes epic, ubisoft, ea or all, comma separated.");
+    else sources = interactive ? Menu.AskSources(settings.Sources, Console.In, Console.Out) : settings.Sources;
+    bool oneCopy = oneCopyFlag ? true
+        : allCopiesFlag ? false
+        : interactive ? Menu.AskOneCopy(settings.OneCopy, Console.In, Console.Out) : settings.OneCopy;
+    if (apiKeyArg is not null) settings.SteamApiKey = string.IsNullOrWhiteSpace(apiKeyArg) ? null : apiKeyArg.Trim();
+    if (oneCopy && settings.SteamApiKey is null && interactive && !settings.SteamApiKeyDeclined)
+    {
+        var key = Menu.AskSteamApiKey(Console.In, Console.Out);
+        if (key is null) settings.SteamApiKeyDeclined = true; else settings.SteamApiKey = key;
+    }
+    settings.Sources = sources;
+    settings.OneCopy = oneCopy;
+    if (!dryRun) settings.Save(stateDir);
+    Console.WriteLine();
+
+    var heroic = TryHeroic(required: sources.Contains(GameSource.Epic) || directHeroic);
+    if (heroic is null) Console.WriteLine("Heroic was not found: Epic games are skipped.");
+    var self = ShortcutTarget.Self();
+    var target = directHeroic ? ShortcutTarget.DirectHeroic(heroic!) : self;
+    WarnIfTemporaryLocation();
 
     var steam = SteamInstall.Locate(steamPath);
     var steamUser = steam.SelectUser(user);
@@ -118,7 +168,10 @@ try
         DryRun = dryRun,
         RestartSteam = !noRestart,
         StoreNotes = !noNotes,
-        IncludeThirdParty = thirdParty,
+        Sources = sources,
+        OneCopy = oneCopy,
+        SteamApiKey = settings.SteamApiKey,
+        IncludeApps = includeApps,
         Prune = prune,
         Artwork = !noArt,
         RedownloadImages = redownload,
@@ -126,6 +179,8 @@ try
         HideUninstalledInInstalled = !keepInInstalled,
         HideUninstalledIn = hideIn.Where(h => !h.Equals(SyncOptions.InstalledCollectionName, StringComparison.OrdinalIgnoreCase) || keepInInstalled).ToList(),
         Target = target,
+        UrlTarget = self,
+        StateDir = stateDir,
     };
     return await Sync.RunAsync(heroic, steam, steamUser, options);
 }
@@ -139,7 +194,7 @@ catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundExcep
 
 }
 
-static void WarnIfTemporaryLocation(ShortcutTarget target)
+static void WarnIfTemporaryLocation()
 {
     string where = AppContext.BaseDirectory;
     string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
