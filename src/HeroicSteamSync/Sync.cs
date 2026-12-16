@@ -1,4 +1,5 @@
 using HeroicSteamSync.Heroic;
+using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
 using HeroicSteamSync.Vdf;
 
@@ -9,11 +10,26 @@ public sealed class SyncOptions
     public bool DryRun { get; init; }
     /// <summary>On by default: if Steam is open, close it cleanly, sync, and start it again.</summary>
     public bool RestartSteam { get; init; } = true;
-    /// <summary>On by default: a note with the Steam Store link on every Epic game that is also sold on Steam.</summary>
+    /// <summary>On by default: a note with the Steam Store link on every game that is also sold on Steam.</summary>
     public bool StoreNotes { get; init; } = true;
-    /// <summary>Tests replace the web lookups (GOG GamesDB, Steam Store search) with this.</summary>
+    /// <summary>Tests replace the web lookups (GOG GamesDB, Steam Store search, Steam Web API) with this.</summary>
     internal Func<string, CancellationToken, Task<string?>>? HttpGet { get; init; }
-    public bool IncludeThirdParty { get; init; }
+    /// <summary>Tests replace the Ubisoft Connect / EA app scans with this (sources picked, Ubisoft ids already in Epic).</summary>
+    internal Func<IReadOnlySet<GameSource>, IReadOnlySet<string>, List<LibraryGame>>? ScanLaunchers { get; init; }
+
+    /// <summary>The launchers to sync (the menu's choices). Shortcuts of the other launchers are left as they are.</summary>
+    public IReadOnlySet<GameSource> Sources { get; init; } = AllSources;
+    public static readonly IReadOnlySet<GameSource> AllSources = new HashSet<GameSource> { GameSource.Ubisoft, GameSource.EA, GameSource.Epic };
+    /// <summary>
+    /// One copy of each game: leave out games you have on Steam, and keep one shortcut for a game you have in
+    /// several launchers. Off = every copy from every launcher.
+    /// </summary>
+    public bool OneCopy { get; init; }
+    /// <summary>Steam Web API key: makes "games you have on Steam" your whole Steam library instead of what this PC knows.</summary>
+    public string? SteamApiKey { get; init; }
+    /// <summary>Also add apps (Discord, ...) that are in your Epic library. Off: they are left out and their shortcuts removed.</summary>
+    public bool IncludeApps { get; init; }
+
     public bool Prune { get; init; }
     public bool Artwork { get; init; } = true;
     /// <summary>Download every image the tool manages again, even when the source didn't change.</summary>
@@ -21,105 +37,312 @@ public sealed class SyncOptions
     /// <summary>The one collection listing all Epic games. Null = none.</summary>
     public string? CollectionName { get; init; } = "Epic Games";
     /// <summary>
-    /// On by default: keep not-installed Epic games out of the user's dynamic collections named "Installed"
+    /// On by default: keep not-installed games out of the user's dynamic collections named "Installed"
     /// (and put them back once installed).
     /// </summary>
     public bool HideUninstalledInInstalled { get; init; } = true;
-    /// <summary>More collections of the user's to keep not-installed Epic games out of.</summary>
+    /// <summary>More collections of the user's to keep not-installed games out of.</summary>
     public IReadOnlyList<string> HideUninstalledIn { get; init; } = Array.Empty<string>();
     public const string InstalledCollectionName = "Installed";
     public string BackupRoot { get; init; } = DefaultBackupRoot();
-    /// <summary>Where the tool remembers which library images it wrote.</summary>
-    public string StateDir { get; init; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeroicSteamSync");
-    /// <summary>What shortcuts point at; null = Heroic's own format.</summary>
+    /// <summary>Where the tool remembers which library images it wrote, the Steam ids it found and the menu choices.</summary>
+    public string StateDir { get; init; } = DefaultStateDir();
+    /// <summary>What Epic shortcuts point at; null = Heroic's own format.</summary>
     public ShortcutTarget? Target { get; init; }
+    /// <summary>What Ubisoft Connect / EA app shortcuts point at; null = <see cref="Target"/>.</summary>
+    public ShortcutTarget? UrlTarget { get; init; }
 
-    public static string DefaultBackupRoot() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeroicSteamSync", "backups");
+    public static string DefaultStateDir() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HeroicSteamSync");
+    public static string DefaultBackupRoot() => Path.Combine(DefaultStateDir(), "backups");
 }
 
 public sealed record SyncPlan(
-    List<EpicGame> ToAdd,
-    List<(EpicGame Game, string Reason)> Skipped,
-    List<KvNode> ToRemove,
-    List<(EpicGame Game, KvNode Entry)> Existing,
-    List<(EpicGame Game, KvNode Entry)> ToUpdate);
+    List<LibraryGame> ToAdd,
+    List<(LibraryGame Game, string Reason)> Skipped,
+    List<(KvNode Entry, string Reason)> ToRemove,
+    List<(LibraryGame Game, KvNode Entry)> Existing,
+    List<(LibraryGame Game, KvNode Entry)> ToUpdate,
+    Dictionary<string, string> Names)
+{
+    /// <summary>The name the game's shortcut gets: its title, plus the store when two launchers have the same game.</summary>
+    public string NameOf(LibraryGame g) => Names.TryGetValue(g.Id, out var n) ? n : g.Title;
+}
 
 public static class Sync
 {
-    /// <summary>Pure planning step: no file or network access, so it can be unit-tested.</summary>
-    public static SyncPlan Plan(IEnumerable<EpicGame> library, ShortcutsFile shortcuts, SyncOptions o, ShortcutTarget target)
+    private static int StoreOrder(LibraryGame g) => g.FromEpic ? 0 : g.Source switch { GameSource.Epic => 0, GameSource.Ubisoft => 1, _ => 2 };
+
+    /// <summary>
+    /// Pure planning step: no file or network access, so it can be unit-tested.
+    /// <paramref name="steamIds"/>: Steam app id per <see cref="LibraryGame.Id"/>; <paramref name="ownedOnSteam"/>: the
+    /// Steam games you have. Both are only used with <see cref="SyncOptions.OneCopy"/>.
+    /// </summary>
+    public static SyncPlan Plan(IEnumerable<LibraryGame> library, ShortcutsFile shortcuts, SyncOptions o, ShortcutTarget target,
+        IReadOnlyDictionary<string, uint>? steamIds = null, IReadOnlySet<uint>? ownedOnSteam = null)
     {
-        var toAdd = new List<EpicGame>();
-        var skipped = new List<(EpicGame, string)>();
-        var existing = new List<(EpicGame, KvNode)>();
-        var owned = new HashSet<string>(StringComparer.Ordinal);
+        var urlTarget = o.UrlTarget ?? target;
+        ShortcutTarget TargetFor(LibraryGame g) => g.FromEpic ? target : urlTarget;
 
-        foreach (var g in library.OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase))
+        var managed = new Dictionary<string, KvNode>(StringComparer.Ordinal);
+        foreach (var e in shortcuts.Entries)
+            if (ManagedShortcut.IdOf(e.GetString("LaunchOptions")) is { } id) managed.TryAdd(id, e);
+
+        var games = library.GroupBy(g => g.Id).Select(g => g.First())
+            .OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ThenBy(StoreOrder).ToList();
+        var byId = games.ToDictionary(g => g.Id);
+
+        var keep = new List<(LibraryGame Game, KvNode? Entry)>();          // to add (no entry yet) or already in Steam
+        var present = new List<(LibraryGame Game, KvNode Entry)>();         // in Steam through another tool or by hand
+        var skipped = new List<(LibraryGame, string)>();
+        var toRemove = new List<(KvNode Entry, string Reason)>();
+        var accounted = new HashSet<KvNode>(ReferenceEqualityComparer.Instance);
+
+        foreach (var g in games)
         {
-            if (g.IsDlc) continue; // DLC are installed with their game, not launched on their own
-            if (!owned.Add(g.AppName)) continue;
-            if (g.ThirdPartyManagedApp is not null && !o.IncludeThirdParty)
+            if (!o.Sources.Contains(g.Source)) continue; // launcher not picked: its shortcuts stay as they are
+            managed.TryGetValue(g.Id, out var entry);
+            if (entry is not null) accounted.Add(entry);
+
+            if (g.IsApp && !o.IncludeApps)
             {
-                skipped.Add((g, $"needs the {g.ThirdPartyManagedApp} launcher (use --include-third-party to add anyway)"));
+                if (entry is not null) toRemove.Add((entry, "an app, not a game"));
+                else skipped.Add((g, "an app, not a game (use --include-apps to add apps too)"));
                 continue;
             }
-
-            var heroicEntry = shortcuts.Entries.FirstOrDefault(e =>
-                HeroicInstall.IsHeroicShortcutFor(e.GetString("LaunchOptions"), g.AppName));
-            if (heroicEntry is not null) { existing.Add((g, heroicEntry)); continue; }
-
-            var epicEntry = shortcuts.Entries.FirstOrDefault(e =>
-                HeroicInstall.IsEpicLauncherShortcutFor(e.GetString("Exe"), e.GetString("LaunchOptions"), g.AppName));
-            if (epicEntry is not null)
+            if (g.UnsupportedLauncher is { } launcher)
             {
-                skipped.Add((g, $"already in Steam as \"{epicEntry.GetString("AppName")}\" via the Epic launcher (e.g. from BoilR)"));
+                skipped.Add((g, $"needs the {launcher} launcher, which this tool can't start"));
                 continue;
             }
-            toAdd.Add(g);
+            if (entry is not null) { keep.Add((g, entry)); continue; }
+
+            if (OtherShortcutFor(g, shortcuts.Entries) is { } other)
+            {
+                accounted.Add(other.Entry);
+                present.Add((g, other.Entry));
+                skipped.Add((g, $"already in Steam as \"{other.Entry.GetString("AppName")}\"{other.How}"));
+                continue;
+            }
+            keep.Add((g, null));
         }
 
-        // Every run re-applies everything to the games already in Steam, as on the first sync: what they run,
-        // their name (Epic's current title), overlay/controller switches and the id that follows from those.
-        var toUpdate = existing.Where(x => ShortcutsFile.NeedsRefresh(x.Item2, x.Item1.Title, target.Exe, target.StartDir,
-            target.LaunchOptionsFor(x.Item1.AppName))).ToList();
+        if (o.OneCopy) ApplyOneCopy(keep, present, shortcuts, accounted, skipped, toRemove,
+            steamIds ?? new Dictionary<string, uint>(), ownedOnSteam ?? new HashSet<uint>());
 
-        var toRemove = new List<KvNode>();
         if (o.Prune)
         {
-            foreach (var e in shortcuts.Entries)
+            foreach (var (id, e) in managed)
             {
-                var app = HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"));
-                if (app is not null && !owned.Contains(app)) toRemove.Add(e);
+                if (accounted.Contains(e) || byId.ContainsKey(id)) continue;
+                var source = id.StartsWith("ubisoft:", StringComparison.Ordinal) ? GameSource.Ubisoft
+                    : id.StartsWith("ea:", StringComparison.Ordinal) ? GameSource.EA : GameSource.Epic;
+                if (!o.Sources.Contains(source)) continue;
+                toRemove.Add((e, source == GameSource.Epic ? "no longer in your Epic library"
+                    : $"no longer installed in {LibraryGame.LauncherLabel(source)}"));
             }
         }
-        return new SyncPlan(toAdd, skipped, toRemove, existing, toUpdate);
+
+        // Shortcut names. Two launchers' copies of one game would get the same name, and with the same program that
+        // means the same Steam id: the second and later copies get the store in brackets.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var group in keep.Select(k => k.Game).GroupBy(g => SteamStore.Normalize(g.Title)))
+        {
+            var ordered = group.OrderBy(StoreOrder).ThenBy(g => g.Title, StringComparer.Ordinal).ToList();
+            bool clash = ordered.Count > 1 && ordered.Select(g => g.StoreLabel).Distinct().Count() > 1;
+            for (int i = 0; i < ordered.Count; i++)
+                names[ordered[i].Id] = clash && i > 0 && ordered[i].StoreLabel != ordered[0].StoreLabel
+                    ? $"{ordered[i].Title} ({ordered[i].StoreLabel})" : ordered[i].Title;
+        }
+
+        var toAdd = keep.Where(k => k.Entry is null).Select(k => k.Game).ToList();
+        var existing = keep.Where(k => k.Entry is not null).Select(k => (k.Game, k.Entry!)).ToList();
+        // Every run re-applies everything to the games already in Steam, as on the first sync: what they run,
+        // their name, overlay/controller switches and the id that follows from those.
+        var toUpdate = existing.Where(x =>
+        {
+            var t = TargetFor(x.Game);
+            return ShortcutsFile.NeedsRefresh(x.Item2, names[x.Game.Id], t.Exe, t.StartDir, t.LaunchOptionsForUrl(x.Game.LaunchUrl));
+        }).ToList();
+        return new SyncPlan(toAdd, skipped, toRemove, existing, toUpdate, names);
     }
 
-    public static async Task<int> RunAsync(HeroicInstall heroic, SteamInstall steam, SteamUser user, SyncOptions o)
+    /// <summary>
+    /// "Only games I don't have on Steam": drops games you have on Steam, then keeps one copy of each game across
+    /// launchers. Copies are the same game when they have the same Steam id or the same title (letters and digits).
+    /// A copy already in Steam some other way wins; otherwise an installed copy, then one already synced, then Epic,
+    /// Ubisoft Connect, EA app in that order. Copies that lose are skipped, or removed if the tool had added them.
+    /// </summary>
+    private static void ApplyOneCopy(List<(LibraryGame Game, KvNode? Entry)> keep, List<(LibraryGame Game, KvNode Entry)> present,
+        ShortcutsFile shortcuts, HashSet<KvNode> accounted, List<(LibraryGame, string)> skipped, List<(KvNode, string)> toRemove,
+        IReadOnlyDictionary<string, uint> steamIds, IReadOnlySet<uint> owned)
     {
-        var target = o.Target ?? ShortcutTarget.DirectHeroic(heroic);
-        var library = heroic.ReadLibrary();
-        var games = library.Where(g => !g.IsDlc).ToList();
+        void Drop((LibraryGame Game, KvNode? Entry) k, string reason)
+        {
+            keep.Remove(k);
+            if (k.Entry is not null) toRemove.Add((k.Entry, reason)); else skipped.Add((k.Game, reason));
+        }
 
-        // installed.json is updated the moment a game is installed (by Heroic or by us); Heroic's library cache only
-        // when Heroic refreshes. Use the cache only if Legendary's list doesn't exist yet.
-        var installedSet = File.Exists(heroic.InstalledJsonPath)
-            ? heroic.ReadInstalled().Keys.ToHashSet(StringComparer.Ordinal)
-            : games.Where(g => g.IsInstalled).Select(g => g.AppName).ToHashSet(StringComparer.Ordinal);
+        foreach (var k in keep.ToList())
+            if (steamIds.TryGetValue(k.Game.Id, out var sid) && owned.Contains(sid))
+                Drop(k, "you have it on Steam");
 
-        Console.WriteLine($"Heroic library: {games.Count} games ({games.Count(g => installedSet.Contains(g.AppName))} installed), {library.Count - games.Count} DLC ignored.");
+        // Union-find over "same game" keys.
+        var items = new List<(List<string> Keys, (LibraryGame Game, KvNode? Entry)? Keep, string? PresentAs)>();
+        List<string> KeysOf(LibraryGame? g, params string[] names)
+        {
+            var keys = names.Select(SteamStore.Normalize).Where(n => n.Length > 0).Select(n => "t:" + n).ToList();
+            if (g is not null && steamIds.TryGetValue(g.Id, out var sid)) keys.Add("s:" + sid);
+            return keys;
+        }
+        foreach (var k in keep) items.Add((KeysOf(k.Game, k.Game.Title), k, null));
+        foreach (var (g, e) in present) items.Add((KeysOf(g, g.Title, e.GetString("AppName")), null, e.GetString("AppName")));
+        var removing = toRemove.Select(r => r.Item1).ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var e in shortcuts.Entries)
+            if (!accounted.Contains(e) && !removing.Contains(e) && !keep.Any(k => ReferenceEquals(k.Entry, e)))
+                items.Add((KeysOf(null, e.GetString("AppName")), null, e.GetString("AppName")));
+
+        var parent = Enumerable.Range(0, items.Count).ToArray();
+        int Find(int x) { while (parent[x] != x) x = parent[x] = parent[parent[x]]; return x; }
+        var firstWithKey = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < items.Count; i++)
+            foreach (var key in items[i].Keys)
+                if (firstWithKey.TryGetValue(key, out var j)) parent[Find(i)] = Find(j);
+                else firstWithKey[key] = i;
+
+        foreach (var group in Enumerable.Range(0, items.Count).GroupBy(Find).Select(g => g.Select(i => items[i]).ToList()))
+        {
+            var copies = group.Where(x => x.Keep is not null).Select(x => x.Keep!.Value).ToList();
+            if (copies.Count == 0 || group.Count == 1) continue;
+            var alreadyIn = group.FirstOrDefault(x => x.PresentAs is not null).PresentAs;
+            var winner = alreadyIn is not null ? ((LibraryGame, KvNode?)?)null
+                : copies.OrderByDescending(c => c.Game.IsInstalled).ThenByDescending(c => c.Entry is not null)
+                    .ThenBy(c => StoreOrder(c.Game)).ThenBy(c => c.Game.Title, StringComparer.Ordinal).First();
+            foreach (var c in copies)
+            {
+                if (winner is { } w && ReferenceEquals(w.Item1, c.Game)) continue;
+                Drop(c, alreadyIn is not null ? $"already in Steam as \"{alreadyIn}\"" : $"you also have it from {winner!.Value.Item1.StoreLabel}");
+            }
+        }
+    }
+
+    /// <summary>A shortcut for this game that another tool or the user made (so the tool doesn't add a second one).</summary>
+    private static (KvNode Entry, string How)? OtherShortcutFor(LibraryGame g, IReadOnlyList<KvNode> entries)
+    {
+        foreach (var e in entries)
+        {
+            string exe = e.GetString("Exe"), lo = e.GetString("LaunchOptions");
+            if (ManagedShortcut.IdOf(lo) is not null) continue;
+            if (g.FromEpic && HeroicInstall.IsEpicLauncherShortcutFor(exe, lo, g.Key))
+                return (e, " via the Epic launcher (e.g. from BoilR)");
+            if (!g.FromEpic && g.Source == GameSource.Ubisoft && ManagedShortcut.IsOtherUbisoftShortcutFor(exe, lo, g.Key))
+                return (e, " via Ubisoft Connect");
+            if (g.InstallDir is { Length: > 0 } dir && (IsInside(exe, dir) || IsInside(e.GetString("StartDir"), dir)))
+                return (e, ", a shortcut to its game folder");
+        }
+        return null;
+    }
+
+    internal static bool IsInside(string path, string dir)
+    {
+        path = path.Trim().Trim('"').Replace('/', '\\').TrimEnd('\\');
+        dir = dir.Trim().Trim('"').Replace('/', '\\').TrimEnd('\\');
+        if (path.Length == 0 || dir.Length < 3) return false;
+        return path.Equals(dir, StringComparison.OrdinalIgnoreCase) || path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Your games from the launchers: Epic (Heroic), plus Ubisoft Connect and EA app scans for the picked ones.</summary>
+    internal static List<LibraryGame> ReadLibrary(HeroicInstall? heroic, SyncOptions o, out string summary)
+    {
+        var lines = new List<string>();
+        var library = new List<LibraryGame>();
+        var epicUbisoftIds = new HashSet<string>(StringComparer.Ordinal);
+        if (heroic is not null && (o.Sources.Contains(GameSource.Epic) || File.Exists(heroic.LibraryCachePath)))
+        {
+            var raw = heroic.ReadLibrary();
+            var meta = new Dictionary<string, EpicMetadata?>(StringComparer.Ordinal);
+            EpicMetadata? Meta(string app) => meta.TryGetValue(app, out var m) ? m : meta[app] = heroic.ReadMetadata(app);
+            var installed = File.Exists(heroic.InstalledJsonPath)
+                ? heroic.ReadInstalled().ToDictionary(k => k.Key, v => v.Value.InstallPath, StringComparer.Ordinal) : null;
+            var epic = EpicLibrary.FromHeroic(raw, installed, Meta, UbisoftLibrary.InstallDirOf);
+            epicUbisoftIds = EpicLibrary.UbisoftIdsOf(raw, Meta);
+            library.AddRange(epic);
+            var native = epic.Where(g => g.Source == GameSource.Epic).ToList();
+            lines.Add($"Epic library (Heroic): {native.Count(g => !g.IsApp)} games ({native.Count(g => g.IsInstalled && !g.IsApp)} installed)" +
+                      $"{(native.Any(g => g.IsApp) ? $", {native.Count(g => g.IsApp)} apps" : "")}" +
+                      $"{(epic.Count > native.Count ? $", {epic.Count - native.Count} run by Ubisoft Connect / the EA app" : "")}" +
+                      $", {raw.Count(g => g.IsDlc)} DLC ignored.");
+        }
+        var scan = o.ScanLaunchers ?? DefaultScan;
+        var others = scan(o.Sources, epicUbisoftIds);
+        library.AddRange(others);
+        foreach (var s in new[] { GameSource.Ubisoft, GameSource.EA })
+            if (o.Sources.Contains(s))
+                lines.Add($"{LibraryGame.LauncherLabel(s)}: {others.Count(g => g.Source == s)} installed games on this PC.");
+        summary = string.Join(Environment.NewLine, lines);
+        return library;
+    }
+
+    private static List<LibraryGame> DefaultScan(IReadOnlySet<GameSource> sources, IReadOnlySet<string> ubisoftIdsInEpic)
+    {
+        var list = new List<LibraryGame>();
+        if (sources.Contains(GameSource.Ubisoft)) list.AddRange(UbisoftLibrary.Scan().Where(g => !ubisoftIdsInEpic.Contains(g.Key)));
+        if (sources.Contains(GameSource.EA)) list.AddRange(EaLibrary.Scan());
+        return list;
+    }
+
+    public static string Describe(IReadOnlySet<GameSource> sources, bool oneCopy) =>
+        string.Join(", ", new[] { GameSource.Ubisoft, GameSource.EA, GameSource.Epic }.Where(sources.Contains).Select(LibraryGame.LauncherLabel)) +
+        (oneCopy ? " - only games you don't have on Steam, one copy of each" : " - every copy from every launcher");
+
+    public static async Task<int> RunAsync(HeroicInstall? heroic, SteamInstall steam, SteamUser user, SyncOptions o)
+    {
+        var target = o.Target ?? (heroic is not null ? ShortcutTarget.DirectHeroic(heroic)
+            : throw new InvalidOperationException("No shortcut target and no Heroic."));
+        var urlTarget = o.UrlTarget ?? target;
+
+        Console.WriteLine($"Syncing: {Describe(o.Sources, o.OneCopy)}");
+        var library = ReadLibrary(heroic, o, out var summary);
+        if (summary.Length > 0) Console.WriteLine(summary);
         Console.WriteLine($"Steam user: {user.AccountId}   shortcuts: {user.ShortcutsPath}");
         Console.WriteLine($"Shortcuts run: {target.Exe} {target.LaunchPrefix}...");
+        var libById = library.GroupBy(g => g.Id).ToDictionary(g => g.Key, g => g.First());
+        var picked = library.Where(g => o.Sources.Contains(g.Source) && !g.IsApp).ToList();
+
+        // ---- Steam ids (for "one copy", the Steam Store notes and Ubisoft/EA images)
+        var steamIds = new System.Collections.Concurrent.ConcurrentDictionary<string, uint>(StringComparer.Ordinal);
+        using var store = new SteamStore(o.StateDir, o.HttpGet);
+        bool needIds = o.OneCopy || o.StoreNotes || (o.Artwork && picked.Any(g => !g.FromEpic));
+        if (needIds && picked.Count > 0)
+        {
+            Console.WriteLine($"Looking up the Steam versions of {picked.Count} games (remembered after the first time)...");
+            await Parallel.ForEachAsync(picked, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (g, ct) =>
+            {
+                if (await store.ResolveAsync(g, ct) is uint id) steamIds[g.Id] = id;
+            });
+            store.Save();
+        }
+        IReadOnlySet<uint>? owned = null;
+        if (o.OneCopy)
+        {
+            var r = await SteamOwnership.LoadAsync(steam, user, o.SteamApiKey, o.HttpGet ?? store.Get, CancellationToken.None);
+            owned = r.AppIds;
+            Console.WriteLine($"Games you have on Steam: {r.Description}.");
+            if (!r.Complete)
+                Console.WriteLine("  Games you own on Steam but never installed or played on this PC are not known; add a Steam Web API key " +
+                                  "(--steam-api-key, see the README) to check your whole Steam library.");
+        }
 
         var shortcuts = ShortcutsFile.Load(user.ShortcutsPath);
-        var plan = Plan(library, shortcuts, o, target);
+        var plan = Plan(library, shortcuts, o, target, steamIds, owned);
+        ShortcutTarget TargetFor(LibraryGame g) => g.FromEpic ? target : urlTarget;
+        static string Tag(LibraryGame g) => g.Source == GameSource.Epic ? "" : $"  [{LibraryGame.LauncherLabel(g.Source)}]";
 
         foreach (var (g, reason) in plan.Skipped) Console.WriteLine($"  - skip {g.Title}: {reason}");
-        foreach (var g in plan.ToAdd) Console.WriteLine($"  + add  {g.Title}{(installedSet.Contains(g.AppName) ? "" : "  (not installed)")}");
-        foreach (var e in plan.ToRemove) Console.WriteLine($"  x remove {e.GetString("AppName")} (no longer in your Epic library)");
-        foreach (var (g, e) in plan.ToUpdate) Console.WriteLine($"  ~ update {g.Title}{(e.GetString("AppName") != g.Title ? $" (was \"{e.GetString("AppName")}\")" : "")}");
+        foreach (var g in plan.ToAdd) Console.WriteLine($"  + add  {plan.NameOf(g)}{(g.IsInstalled ? "" : "  (not installed)")}{Tag(g)}");
+        foreach (var (e, reason) in plan.ToRemove) Console.WriteLine($"  x remove {e.GetString("AppName")} ({reason})");
+        foreach (var (g, e) in plan.ToUpdate)
+            Console.WriteLine($"  ~ update {plan.NameOf(g)}{(e.GetString("AppName") != plan.NameOf(g) ? $" (was \"{e.GetString("AppName")}\")" : "")}");
         Console.WriteLine($"Already in Steam: {plan.Existing.Count} (to update: {plan.ToUpdate.Count}). To add: {plan.ToAdd.Count}. To remove: {plan.ToRemove.Count}.");
 
         if (o.DryRun) { Console.WriteLine("Dry run: nothing was changed."); return 0; }
@@ -129,22 +352,30 @@ public static class Sync
         foreach (var (g, e) in plan.ToUpdate)
         {
             uint oldId = ShortcutsFile.ShortIdOf(e);
-            ShortcutsFile.Refresh(e, g.Title, target.Exe, target.StartDir, target.LaunchOptionsFor(g.AppName));
+            var t = TargetFor(g);
+            ShortcutsFile.Refresh(e, plan.NameOf(g), t.Exe, t.StartDir, t.LaunchOptionsForUrl(g.LaunchUrl));
             uint newId = ShortcutsFile.ShortIdOf(e);
             if (newId != oldId) gridRenames.Add((oldId, newId));
         }
         foreach (var g in plan.ToAdd)
-            shortcuts.Add(ShortcutsFile.NewEntry(g.Title, target.Exe, target.StartDir, target.LaunchOptionsFor(g.AppName), icon: "", lastPlayTime: 0));
-        foreach (var e in plan.ToRemove) shortcuts.Remove(e);
+        {
+            var t = TargetFor(g);
+            shortcuts.Add(ShortcutsFile.NewEntry(plan.NameOf(g), t.Exe, t.StartDir, t.LaunchOptionsForUrl(g.LaunchUrl), icon: "", lastPlayTime: 0));
+        }
+        foreach (var (e, _) in plan.ToRemove) shortcuts.Remove(e);
         bool shortcutsChange = plan.ToAdd.Count > 0 || plan.ToRemove.Count > 0 || plan.ToUpdate.Count > 0;
 
-        var heroicEntries = shortcuts.Entries
-            .Select(e => (Entry: e, App: HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!))
-            .Where(x => x.App is not null)
+        var ours = shortcuts.Entries
+            .Select(e => (Entry: e, Id: ManagedShortcut.IdOf(e.GetString("LaunchOptions"))))
+            .Where(x => x.Id is not null)
+            .Select(x => (x.Entry, Id: x.Id!, Game: libById.GetValueOrDefault(x.Id!)))
             .ToList();
-        var allIds = heroicEntries.Select(x => ShortcutsFile.ShortIdOf(x.Entry)).Distinct().ToList();
-        var installedIds = heroicEntries.Where(x => installedSet.Contains(x.App)).Select(x => ShortcutsFile.ShortIdOf(x.Entry)).Distinct().ToList();
-        var notInstalledIds = allIds.Except(installedIds).ToList();
+        var epicIds = ours.Where(x => x.Id.StartsWith("epic:", StringComparison.Ordinal)).Select(x => ShortcutsFile.ShortIdOf(x.Entry)).Distinct().ToList();
+        // Exclusions are managed only for games whose install state is known this run.
+        var known = ours.Where(x => x.Game is not null && o.Sources.Contains(x.Game.Source)).ToList();
+        var knownIds = known.Select(x => ShortcutsFile.ShortIdOf(x.Entry)).Distinct().ToList();
+        var installedIds = known.Where(x => x.Game!.IsInstalled).Select(x => ShortcutsFile.ShortIdOf(x.Entry)).Distinct().ToList();
+        var notInstalledIds = knownIds.Except(installedIds).ToList();
 
         // ---- collections (in memory)
         Collections? collections = null;
@@ -158,22 +389,22 @@ public static class Sync
         {
             if (o.CollectionName is { } name)
             {
-                collections.SetOwnCollection(name, allIds);
+                collections.SetOwnCollection(name, epicIds);
                 // 0.2-0.4 also made these two; they are no longer wanted.
                 collections.DeleteOwnCollection($"{name} - Installed");
                 collections.DeleteOwnCollection($"{name} - Not installed");
             }
             if (o.HideUninstalledInInstalled)
             {
-                int n = collections.SetExclusions(SyncOptions.InstalledCollectionName, notInstalledIds, allIds, dynamicOnly: true);
+                int n = collections.SetExclusions(SyncOptions.InstalledCollectionName, notInstalledIds, knownIds, dynamicOnly: true);
                 if (n > 0)
-                    Console.WriteLine($"\"{SyncOptions.InstalledCollectionName}\": {notInstalledIds.Count} not-installed Epic games kept out, {installedIds.Count} installed ones in.");
+                    Console.WriteLine($"\"{SyncOptions.InstalledCollectionName}\": {notInstalledIds.Count} not-installed games kept out, {installedIds.Count} installed ones in.");
                 else
                     Console.WriteLine($"No dynamic collection named \"{SyncOptions.InstalledCollectionName}\" in Steam. Create one (Steam: Collections > New dynamic collection, " +
-                                      "filter Installed) and sync again to keep not-installed Epic games out of it.");
+                                      "filter Installed) and sync again to keep not-installed games out of it.");
             }
             foreach (var hideIn in o.HideUninstalledIn)
-                if (collections.SetExclusions(hideIn, notInstalledIds, allIds) == 0)
+                if (collections.SetExclusions(hideIn, notInstalledIds, knownIds) == 0)
                     Console.Error.WriteLine($"No collection named \"{hideIn}\" found; existing ones: {string.Join(", ", collections.Names())}");
         }
         bool collectionChange = collections?.Changed == true;
@@ -211,14 +442,23 @@ public static class Sync
 
         if (o.Artwork)
         {
-            var byApp = games.GroupBy(g => g.AppName).ToDictionary(g => g.Key, g => g.First());
-            using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
-            var jobs = heroicEntries.Where(x => byApp.ContainsKey(x.App)).ToList();
-            var results = new ArtworkResult();
-            await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (x, ct) =>
+            var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero)>();
+            foreach (var x in known)
             {
-                var g = byApp[x.App];
-                var r = await art.RefreshAsync(ShortcutsFile.ShortIdOf(x.Entry), g.ArtSquare, g.ArtCover, g.ArtLogo, ct);
+                var g = x.Game!;
+                uint id = ShortcutsFile.ShortIdOf(x.Entry);
+                if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null));
+                else if (steamIds.TryGetValue(g.Id, out var sid))
+                {
+                    var img = SteamStore.LibraryImages(sid);
+                    jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero));
+                }
+            }
+            using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
+            var results = new ArtworkResult();
+            await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (j, ct) =>
+            {
+                var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero);
                 lock (results) results.Add(r);
             });
             artState.Save();
@@ -233,7 +473,7 @@ public static class Sync
         }
 
         if (o.StoreNotes)
-            await WriteStoreNotesAsync(user, heroicEntries, games, o);
+            WriteStoreNotes(user, known.Select(x => (x.Entry, x.Game!)).ToList(), steamIds);
 
         if (steamWasRunning && o.RestartSteam)
         {
@@ -245,30 +485,18 @@ public static class Sync
     }
 
     /// <summary>
-    /// Adds a "Steam Store" note with the store link to every Epic game that is also sold on Steam.
+    /// Adds a "Steam Store" note with the store link to every synced game that is also sold on Steam.
     /// Notes are separate files, so they are written whether or not anything else changed.
     /// </summary>
-    private static async Task WriteStoreNotesAsync(SteamUser user, List<(KvNode Entry, string App)> heroicEntries,
-        List<EpicGame> games, SyncOptions o)
+    private static void WriteStoreNotes(SteamUser user, List<(KvNode Entry, LibraryGame Game)> synced, IReadOnlyDictionary<string, uint> steamIds)
     {
-        var byApp = games.GroupBy(g => g.AppName).ToDictionary(g => g.Key, g => g.First());
-        using var store = new SteamStore(o.StateDir, o.HttpGet);
-        var found = new System.Collections.Concurrent.ConcurrentBag<(string ShortcutName, uint AppId)>();
-        int notOnSteam = 0;
-        var jobs = heroicEntries.Where(x => byApp.ContainsKey(x.App)).ToList();
-        await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (x, ct) =>
-        {
-            var id = await store.ResolveAsync(x.App, byApp[x.App].Title, ct);
-            if (id is uint appId) found.Add((x.Entry.GetString("AppName"), appId));
-            else Interlocked.Increment(ref notOnSteam);
-        });
-        store.Save();
-
         Directory.CreateDirectory(user.NotesDir);
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        int written = 0, upToDate = 0, skipped = 0;
-        foreach (var (name, appId) in found.OrderBy(f => f.ShortcutName, StringComparer.OrdinalIgnoreCase))
+        int written = 0, upToDate = 0, skipped = 0, notOnSteam = 0;
+        foreach (var (entry, game) in synced.OrderBy(x => x.Entry.GetString("AppName"), StringComparer.OrdinalIgnoreCase))
         {
+            if (!steamIds.TryGetValue(game.Id, out var appId)) { notOnSteam++; continue; }
+            var name = entry.GetString("AppName");
             var path = Path.Combine(user.NotesDir, SteamNotes.FileName(name));
             string? existing = File.Exists(path) ? File.ReadAllText(path) : null;
             switch (SteamNotes.Apply(existing, appId, now, out var json))

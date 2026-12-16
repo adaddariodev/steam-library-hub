@@ -30,7 +30,7 @@ public sealed class Artwork : IDisposable
         _state = state;
         _forceDownload = forceDownload;
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.5");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.6");
         Directory.CreateDirectory(gridDir);
     }
 
@@ -39,13 +39,14 @@ public sealed class Artwork : IDisposable
     private static string? Find(string gridDir, string baseName) =>
         KnownExtensions.Select(ext => Path.Combine(gridDir, baseName + ext)).FirstOrDefault(File.Exists);
 
-    public async Task<ArtworkResult> RefreshAsync(uint shortId, string? portrait, string? wide, string? logo, CancellationToken ct)
+    public async Task<ArtworkResult> RefreshAsync(uint shortId, string? portrait, string? wide, string? logo, CancellationToken ct,
+        string? hero = null)
     {
         var r = new ArtworkResult();
         string id = shortId.ToString();
         r.Add(await SlotAsync($"{id}p", portrait, ct));
         r.Add(await SlotAsync(id, wide, ct));
-        r.Add(await SlotAsync($"{id}_hero", wide, ct));
+        r.Add(await SlotAsync($"{id}_hero", hero ?? wide, ct));
         r.Add(await SlotAsync($"{id}_logo", logo ?? TransparentSource, ct));
         return r;
     }

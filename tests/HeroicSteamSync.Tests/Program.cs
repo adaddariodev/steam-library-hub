@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using HeroicSteamSync;
 using HeroicSteamSync.Heroic;
+using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
 using HeroicSteamSync.Vdf;
 
@@ -34,6 +35,9 @@ string HeroicLibraryJson(params (string app, string title, bool installed, bool 
     });
     return JsonSerializer.Serialize(new Dictionary<string, object> { ["library"] = list, ["__timestamp.library"] = "2026-12-10T00:00:00Z" });
 }
+
+// Epic library → LibraryGames as the sync builds them (no installed.json, no metadata).
+List<LibraryGame> Lib(IEnumerable<EpicGame> epic) => EpicLibrary.FromHeroic(epic, null, _ => null, _ => null);
 
 // ---------- CRC / ids ----------
 Test("CRC-32 check value", () => Eq(0xCBF43926u, Crc32.Compute(Encoding.ASCII.GetBytes("123456789"))));
@@ -126,12 +130,14 @@ Test("Plan: adds owned + uninstalled games, skips DLC, third-party and existing"
     var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
     sf.Add(ShortcutsFile.NewEntry("Hades", "\"other.exe\"", "\"d\"", HeroicInstall.LaunchOptionsFor("hades"), "", 0));
     sf.Add(ShortcutsFile.NewEntry("Control (EGS)", "\"com.epicgames.launcher://apps/ns%3Aid%3Acontrol?action=launch&silent=true\"", "\"d\"", "", "", 0));
-    var plan = Sync.Plan(lib, sf, new SyncOptions(), heroicTarget);
-    Eq("Fall Guys", string.Join(",", plan.ToAdd.Select(g => g.Title)));
-    Eq(1, plan.Existing.Count, "existing heroic");
-    Eq(2, plan.Skipped.Count, "skipped (anno third-party, control via EGS)");
-    var withThird = Sync.Plan(lib, sf, new SyncOptions { IncludeThirdParty = true }, heroicTarget);
-    Eq("Anno 1800,Fall Guys", string.Join(",", withThird.ToAdd.Select(g => g.Title)));
+    var epicOnly = Sync.Plan(Lib(lib), sf, new SyncOptions { Sources = new HashSet<GameSource> { GameSource.Epic } }, heroicTarget);
+    Eq("Fall Guys", string.Join(",", epicOnly.ToAdd.Select(g => g.Title)), "Epic only: Anno (run by Ubisoft Connect) left out");
+    Eq(1, epicOnly.Existing.Count, "existing heroic");
+    Eq(1, epicOnly.Skipped.Count, "skipped (control via EGS)");
+    var all = Sync.Plan(Lib(lib), sf, new SyncOptions(), heroicTarget);
+    Eq("Anno 1800,Fall Guys", string.Join(",", all.ToAdd.Select(g => g.Title)), "all launchers: Anno comes with Ubisoft Connect");
+    Eq(GameSource.Ubisoft, all.ToAdd[0].Source);
+    Eq("heroic://launch?appName=anno&runner=legendary", all.ToAdd[0].LaunchUrl, "an Epic purchase keeps Heroic's link");
 });
 
 Test("Plan: prune removes only Heroic Epic shortcuts not in the library", () =>
@@ -139,9 +145,9 @@ Test("Plan: prune removes only Heroic Epic shortcuts not in the library", () =>
     var lib = HeroicInstall.ParseLibrary(HeroicLibraryJson(("hades", "Hades", true, false, null)));
     var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
     sf.Add(ShortcutsFile.NewEntry("Gone", "\"h.exe\"", "\"d\"", HeroicInstall.LaunchOptionsFor("gone"), "", 0));
-    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), heroicTarget).ToRemove.Count, "no prune by default");
-    var plan = Sync.Plan(lib, sf, new SyncOptions { Prune = true }, heroicTarget);
-    Eq("Gone", string.Join(",", plan.ToRemove.Select(e => e.GetString("AppName"))));
+    Eq(0, Sync.Plan(Lib(lib), sf, new SyncOptions(), heroicTarget).ToRemove.Count, "no prune by default");
+    var plan = Sync.Plan(Lib(lib), sf, new SyncOptions { Prune = true }, heroicTarget);
+    Eq("Gone", string.Join(",", plan.ToRemove.Select(e => e.Entry.GetString("AppName"))));
 });
 
 // ---------- Collections against the user's real files ----------
@@ -302,7 +308,7 @@ Test("Real synced library: retargets all Heroic shortcuts to this tool, ids foll
     var lib = heroicOnes.Select(e => new EpicGame(HeroicInstall.AppNameFromHeroicShortcut(e.GetString("LaunchOptions"))!,
         e.GetString("AppName"), false, false, null, null, null, null)).ToList();
 
-    var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    var plan = Sync.Plan(Lib(lib), sf, new SyncOptions(), selfTarget);
     Eq(0, plan.ToAdd.Count, "nothing new");
     Eq(163, plan.ToUpdate.Count, "all move to the tool");
 
@@ -318,8 +324,8 @@ Test("Real synced library: retargets all Heroic shortcuts to this tool, ids foll
     Eq(3593710184u, ShortcutsFile.ShortIdOf(valhalla));
     // After retargeting, planning again finds nothing to do.
     foreach (var (g, e) in plan.ToUpdate.Skip(1))
-        ShortcutsFile.Refresh(e, g.Title, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(g.AppName));
-    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), selfTarget).ToUpdate.Count, "idempotent");
+        ShortcutsFile.Refresh(e, g.Title, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor(g.Key));
+    Eq(0, Sync.Plan(Lib(lib), sf, new SyncOptions(), selfTarget).ToUpdate.Count, "idempotent");
     var reparsed = ShortcutsFile.Load(WriteTemp(sf.Serialize()));
     Eq(164, reparsed.Entries.Count, "all entries survive a write");
 });
@@ -333,7 +339,7 @@ Test("Re-sync re-applies everything: new Epic title, switched-off overlay, other
     e.Get("LastPlayTime")!.NumberValue = 42;  // Steam's data: must survive
     sf.Add(e);
     var lib = HeroicInstall.ParseLibrary(HeroicLibraryJson(("hades", "Hades", true, false, null)));
-    var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    var plan = Sync.Plan(Lib(lib), sf, new SyncOptions(), selfTarget);
     Eq(1, plan.ToUpdate.Count, "outdated entry found");
     ShortcutsFile.Refresh(plan.ToUpdate[0].Entry, "Hades", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("hades"));
     Eq("Hades", e.GetString("AppName"));
@@ -341,7 +347,7 @@ Test("Re-sync re-applies everything: new Epic title, switched-off overlay, other
     Eq(1L, e.Get("IsHidden")!.NumberValue, "hidden kept");
     Eq(42L, e.Get("LastPlayTime")!.NumberValue, "last played kept");
     Eq(ShortcutIds.ShortId(selfTarget.Exe, "Hades"), ShortcutsFile.ShortIdOf(e), "id follows the new name");
-    Eq(0, Sync.Plan(lib, sf, new SyncOptions(), selfTarget).ToUpdate.Count, "nothing left to do");
+    Eq(0, Sync.Plan(Lib(lib), sf, new SyncOptions(), selfTarget).ToUpdate.Count, "nothing left to do");
 });
 
 TestAsync("Images: every sync checks each one; source changes refresh it; images you changed in Steam are kept", async () =>
@@ -591,6 +597,244 @@ Test("Collections: an extra collection from an older version is removed the way 
     c3.DeleteOwnCollection("Epic Games - Installed");
     c3.DeleteOwnCollection("Never existed");
     True(!c3.Changed, "deleting twice or deleting nothing changes nothing");
+});
+
+// ---------- 0.6: apps, Ubisoft Connect / EA app, the menu, one copy per game ----------
+const string ValhallaDir = @"D:\Ubisoft\Ubisoft Game Laucher\games\Assassin's Creed Valhalla";
+LibraryGame Ubi(string id, string title, string? dir = null) =>
+    new(GameSource.Ubisoft, id, title, true, dir, LibraryGame.UbisoftUrl(id));
+LibraryGame Ea(string ids, string title) => new(GameSource.EA, ids, title, true, @"C:\EA Games\" + title, LibraryGame.EaUrl(ids));
+
+Test("Epic metadata: Discord is an app (software, no games category); games and Ubisoft game ids are read", () =>
+{
+    // Category lists as in the user's real Legendary metadata (Discord, a normal game, Skull and Bones).
+    var discord = EpicMetadata.Parse("""{"app_name":"6fbbc765b38c4f2ea3d9a9caa620bae7","metadata":{"categories":[{"path":"applications"},{"path":"public"},{"path":"software"}],"customAttributes":{"FolderName":{"type":"STRING","value":"Discord"}}}}""")!;
+    True(discord.IsApp, "Discord is an app");
+    var game = EpicMetadata.Parse("""{"metadata":{"categories":[{"path":"applications"},{"path":"games"}]}}""")!;
+    True(!game.IsApp, "game");
+    var skull = EpicMetadata.Parse("""{"metadata":{"categories":[{"path":"games"},{"path":"applications"}],"customAttributes":{"GameID":{"type":"STRING","value":"1713"},"ThirdPartyManagedProvider":{"type":"STRING","value":"UbisoftConnect"}}}}""")!;
+    Eq("1713", skull.UbisoftGameId);
+    True(!EpicMetadata.Parse("""{"metadata":{}}""")!.IsApp, "no categories: treated as a game");
+    Eq(null, EpicMetadata.Parse("not json"));
+});
+
+Test("Apps are left out, and an app the old version added (Discord) is removed", () =>
+{
+    var raw = HeroicInstall.ParseLibrary(HeroicLibraryJson(("discord", "Discord", false, false, null), ("hades", "Hades", true, false, null)));
+    var lib = EpicLibrary.FromHeroic(raw, null, a => a == "discord" ? new EpicMetadata(new[] { "applications", "public", "software" }, null) : null, _ => null);
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf"));
+    var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    Eq("Hades", string.Join(",", plan.ToAdd.Select(g => g.Title)));
+    True(plan.Skipped.Any(s => s.Game.Title == "Discord" && s.Reason.StartsWith("an app")), "Discord skipped as an app");
+
+    sf.Add(ShortcutsFile.NewEntry("Discord", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("discord"), "", 0));
+    plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    Eq("Discord", string.Join(",", plan.ToRemove.Select(r => r.Entry.GetString("AppName"))), "synced app removed");
+    Eq("Discord,Hades", string.Join(",", Sync.Plan(lib, sf, new SyncOptions { IncludeApps = true }, selfTarget).Existing.Select(x => x.Game.Title).Concat(
+        Sync.Plan(lib, sf, new SyncOptions { IncludeApps = true }, selfTarget).ToAdd.Select(g => g.Title))), "--include-apps keeps it");
+});
+
+Test("Shortcut identity: Epic, Ubisoft Connect and EA app links made by the tool; BoilR's Ubisoft shortcut is not ours", () =>
+{
+    Eq("epic:Curry", ManagedShortcut.IdOf(selfTarget.LaunchOptionsFor("Curry")));
+    Eq("epic:Curry", ManagedShortcut.IdOf(HeroicInstall.LaunchOptionsFor("Curry")), "Heroic's own shortcut");
+    Eq("ubisoft:13", ManagedShortcut.IdOf(selfTarget.LaunchOptionsForUrl(LibraryGame.UbisoftUrl("13"))));
+    Eq("ubisoft:13", ManagedShortcut.IdOf("\"C:\\t\\HeroicSteamSync.dll\" play \"uplay://launch/13/0\""), "dotnet + dll form");
+    Eq("ea:1015365,1035052", ManagedShortcut.IdOf(selfTarget.LaunchOptionsForUrl(LibraryGame.EaUrl("1015365,1035052"))));
+    Eq(null, ManagedShortcut.IdOf("\"uplay://launch/13/0\""), "BoilR's");
+    True(ManagedShortcut.IsOtherUbisoftShortcutFor("\"C:\\Ubisoft\\upc.exe\"", "\"uplay://launch/13/0\"", "13"), "BoilR's Ubisoft shortcut recognised");
+    True(!ManagedShortcut.IsOtherUbisoftShortcutFor("\"C:\\Ubisoft\\upc.exe\"", "\"uplay://launch/135/0\"", "13"), "other id");
+});
+
+Test("Ubisoft Connect: the user's own Valhalla shortcut (to the game folder) counts as already in Steam", () =>
+{
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf")); // the user's real file: a hand-made Valhalla shortcut
+    var lib = new List<LibraryGame> { Ubi("13504", "Assassin's Creed Valhalla", ValhallaDir), Ubi("4", "Far Cry 3", @"D:\Ubisoft\games\Far Cry 3") };
+    var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    Eq("Far Cry 3", string.Join(",", plan.ToAdd.Select(g => g.Title)));
+    True(plan.Skipped.Single().Reason.Contains("already in Steam as \"Assassins Creed: Valhalla\""), plan.Skipped.Single().Reason);
+    Eq("play \"uplay://launch/4/0\"", selfTarget.LaunchOptionsForUrl(plan.ToAdd[0].LaunchUrl));
+    Eq(0, Sync.Plan(lib, sf, new SyncOptions { Sources = new HashSet<GameSource> { GameSource.Epic } }, selfTarget).ToAdd.Count, "Ubisoft not picked: nothing");
+    True(Sync.IsInside("\"D:\\Ubisoft\\Ubisoft Game Laucher\\games\\Assassin's Creed Valhalla\\ACValhalla.exe\"", ValhallaDir + "\\"), "inside");
+    True(!Sync.IsInside(@"D:\Ubisoft\games\Far Cry 3 Blood Dragon\x.exe", @"D:\Ubisoft\games\Far Cry 3"), "sibling folder is not inside");
+});
+
+Test("Every copy: the same game from two launchers gets two shortcuts, the second named with its store", () =>
+{
+    var sf = ShortcutsFile.CreateEmpty();
+    var lib = Lib(HeroicInstall.ParseLibrary(HeroicLibraryJson(("Kinglet", "Far Cry® 3", false, false, null))))
+        .Append(Ubi("4", "Far Cry 3")).Append(Ea("71715", "Mass Effect")).ToList();
+    var plan = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    Eq(3, plan.ToAdd.Count);
+    Eq("Far Cry® 3", plan.NameOf(plan.ToAdd.Single(g => g.FromEpic)));
+    Eq("Far Cry 3 (Ubisoft Connect)", plan.NameOf(plan.ToAdd.Single(g => g.Source == GameSource.Ubisoft)));
+    Eq("Mass Effect", plan.NameOf(plan.ToAdd.Single(g => g.Source == GameSource.EA)));
+    foreach (var g in plan.ToAdd) sf.Add(ShortcutsFile.NewEntry(plan.NameOf(g), selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsForUrl(g.LaunchUrl), "", 0));
+    Eq(3, sf.Entries.Select(ShortcutsFile.ShortIdOf).Distinct().Count(), "three different Steam ids");
+    var again = Sync.Plan(lib, sf, new SyncOptions(), selfTarget);
+    Eq(0, again.ToAdd.Count + again.ToUpdate.Count + again.ToRemove.Count, "second run: nothing to do");
+});
+
+Test("One copy: games you have on Steam are left out (and removed if synced before); one copy across launchers", () =>
+{
+    var sf = ShortcutsFile.Load(Fixture("user_shortcuts.vdf")); // contains the hand-made Valhalla shortcut
+    var epic = Lib(HeroicInstall.ParseLibrary(HeroicLibraryJson(
+        ("Curry", "ABZU", false, false, null), ("Kinglet", "Far Cry 3", false, false, null),
+        ("Avocado", "Assassin's Creed® Valhalla", false, false, null), ("Owned", "Hades", true, false, null))));
+    sf.Add(ShortcutsFile.NewEntry("Hades", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("Owned"), "", 0));
+    var lib = epic.Append(Ubi("4", "Far Cry 3", @"D:\Ubisoft\games\Far Cry 3")).Append(Ubi("13504", "Assassin's Creed Valhalla", ValhallaDir)).ToList();
+    var steamIds = new Dictionary<string, uint> { ["epic:Curry"] = 384190, ["epic:Owned"] = 1145360, ["epic:Kinglet"] = 220240, ["ubisoft:4"] = 220240 };
+    var owned = new HashSet<uint> { 384190, 1145360 };
+
+    var plan = Sync.Plan(lib, sf, new SyncOptions { OneCopy = true }, selfTarget, steamIds, owned);
+    Eq("Far Cry 3", string.Join(",", plan.ToAdd.Select(g => g.Title)));
+    Eq(GameSource.Ubisoft, plan.ToAdd[0].Source, "installed copy wins over the not-installed Epic one");
+    string Why(string title, string store) => plan.Skipped.Single(s => s.Game.Title == title && s.Game.StoreLabel == store).Reason;
+    Eq("you have it on Steam", Why("ABZU", "Epic Games"));
+    Eq("you also have it from Ubisoft Connect", Why("Far Cry 3", "Epic Games"));
+    True(Why("Assassin's Creed® Valhalla", "Epic Games").Contains("already in Steam as \"Assassins Creed: Valhalla\""), "hand-made shortcut wins");
+    Eq("Hades (you have it on Steam)", string.Join(",", plan.ToRemove.Select(r => $"{r.Entry.GetString("AppName")} ({r.Reason})")), "synced before, now removed");
+
+    var every = Sync.Plan(lib, sf, new SyncOptions { OneCopy = false }, selfTarget, steamIds, owned);
+    Eq(0, every.ToRemove.Count, "every copy: nothing removed");
+    Eq(4, every.ToAdd.Count, "every copy: ABZU, both Far Cry 3, Epic Valhalla");
+});
+
+Test("Menu: numbers typed in the console", () =>
+{
+    string S(HashSet<GameSource>? s) => s is null ? "invalid" : string.Join("+", s.OrderBy(x => x));
+    Eq("Epic+Ubisoft", S(Menu.ParseSources("1 3")));
+    Eq("Epic+Ubisoft", S(Menu.ParseSources("1,3")));
+    Eq("Epic+Ubisoft", S(Menu.ParseSources("13")));
+    Eq("EA", S(Menu.ParseSources("2")));
+    Eq("Epic+Ubisoft+EA", S(Menu.ParseSources("4")));
+    Eq("invalid", S(Menu.ParseSources("5")));
+    Eq("invalid", S(Menu.ParseSources("epic")));
+    Eq("Epic+EA", S(Menu.ParseSourceList("epic,ea")));
+    Eq("Epic+Ubisoft+EA", S(Menu.ParseSourceList("all")));
+    Eq("invalid", S(Menu.ParseSourceList("steam")));
+
+    var current = new HashSet<GameSource> { GameSource.Epic };
+    var output = new StringWriter();
+    Eq("Epic", S(Menu.AskSources(current, new StringReader("\n"), output)), "Enter keeps the last choice");
+    True(output.ToString().Contains("1. Agree to sync games from Ubisoft Connect") && output.ToString().Contains("4. Sync all") && output.ToString().Contains("[3]"), output.ToString());
+    Eq("EA", S(Menu.AskSources(current, new StringReader("9\n2\n"), new StringWriter())), "wrong answer: asked again");
+    Eq("Epic", S(Menu.AskSources(current, new StringReader(""), new StringWriter())), "no input (closed console): last choice");
+    True(Menu.AskOneCopy(false, new StringReader("1\n"), new StringWriter()), "1 = one copy");
+    True(!Menu.AskOneCopy(true, new StringReader("2\n"), new StringWriter()), "2 = every copy");
+    True(Menu.AskOneCopy(true, new StringReader("\n"), new StringWriter()), "Enter keeps");
+});
+
+Test("Settings: menu choices and the API key are remembered", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("hss-").FullName;
+    var fresh = Settings.Load(dir);
+    True(fresh.Sources.SetEquals(SyncOptions.AllSources) && !fresh.OneCopy, "defaults: all launchers, every copy");
+    new Settings { Sources = new HashSet<GameSource> { GameSource.Ubisoft, GameSource.Epic }, OneCopy = true, SteamApiKey = "ABC" }.Save(dir);
+    var back = Settings.Load(dir);
+    True(back.Sources.SetEquals(new[] { GameSource.Ubisoft, GameSource.Epic }), "sources");
+    True(back.OneCopy, "one copy");
+    Eq("ABC", back.SteamApiKey);
+});
+
+Test("Steam games you have: localconfig.vdf, library folders, Web API", () =>
+{
+    var localConfig = """
+        "UserLocalConfigStore"
+        {
+            "friends" { "123" { "name" "x" } }
+            "Software"
+            {
+                "Valve"
+                {
+                    "Steam"
+                    {
+                        "apps"
+                        {
+                            "220240" { "LastPlayed" "1" "cloud" { "last_sync_state" "synchronized" } }
+                            "3593710184" { "LastPlayed" "2" }
+                            "-701257112" { }
+                            "1145360" { "autocloud" { "lastlaunch" "1" } }
+                        }
+                    }
+                }
+            }
+            "apptickets" { "999" "abc" }
+        }
+        """;
+    Eq("220240,1145360", string.Join(",", SteamOwnership.FromLocalConfig(localConfig)), "only real app ids under apps");
+    var folders = """
+        "libraryfolders"
+        {
+            "0" { "path" "C:\\Program Files (x86)\\Steam" "apps" { "228980" "1234" "70" "5" } }
+            "1" { "path" "D:\\SteamLibrary" "apps" { "384190" "99" } }
+        }
+        """;
+    Eq("228980,70,384190", string.Join(",", SteamOwnership.FromLibraryFolders(folders)));
+    Eq("10,20", string.Join(",", SteamOwnership.FromWebApi("""{"response":{"game_count":2,"games":[{"appid":10,"playtime_forever":0},{"appid":20}]}}""")!));
+    Eq(null, SteamOwnership.FromWebApi("""{"response":{}}"""), "private profile / bad key: no list");
+});
+
+Test("EA app: installerdata.xml (both layouts) and the download folder setting", () =>
+{
+    var newer = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <DiPManifest version="4.0">
+          <contentIDs><contentID>1015365</contentID><contentID>1015366</contentID></contentIDs>
+          <gameTitles><gameTitle locale="de_DE">Spiel</gameTitle><gameTitle locale="en_US">Battlefield™ 1</gameTitle></gameTitles>
+        </DiPManifest>
+        """;
+    var info = EaLibrary.ParseInstallerData(newer, "Battlefield 1")!.Value;
+    Eq("Battlefield™ 1", info.Title);
+    Eq("1015365,1015366", string.Join(",", info.ContentIds));
+    var older = """<game manifestVersion="1.1"><metadata><localeInfo locale="en_US"><title>Mass Effect 2</title></localeInfo></metadata><contentIDs><contentID>71715</contentID></contentIDs></game>""";
+    Eq("Mass Effect 2", EaLibrary.ParseInstallerData(older, "x")!.Value.Title);
+    Eq("Folder Name", EaLibrary.ParseInstallerData("<a><contentIDs><contentID>1</contentID></contentIDs></a>", "Folder Name")!.Value.Title);
+    Eq(null, EaLibrary.ParseInstallerData("<a/>", "x"), "no content id: not a game");
+    Eq("D:\\EA Games\\", string.Join("|", EaLibrary.DownloadDirsFromIni("user.locale=en_US\r\nuser.downloadinplacedir=D:\\EA Games\\\r\n")));
+    Eq(@"D:\Ubisoft\games\Assassin's Creed Valhalla", Path.DirectorySeparatorChar == '\\' ? UbisoftLibrary.NormalizeDir("D:/Ubisoft/games/Assassin's Creed Valhalla/") : @"D:\Ubisoft\games\Assassin's Creed Valhalla");
+});
+
+TestAsync("End to end with Ubisoft Connect: added through the tool, not in the Epic collection; old Discord shortcut removed", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    File.Copy(Fixture("user_shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("user_collections_synced.json"), user.CollectionsPath);
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
+        ("Curry", "ABZU", false, false, null), ("discord", "Discord", false, false, null)));
+    var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    Directory.CreateDirectory(Path.GetDirectoryName(heroic.MetadataPath("discord"))!);
+    File.WriteAllText(heroic.MetadataPath("discord"), """{"metadata":{"categories":[{"path":"applications"},{"path":"public"},{"path":"software"}]}}""");
+    { // the 0.5 sync had added Discord
+        var sf0 = ShortcutsFile.Load(user.ShortcutsPath);
+        sf0.Add(ShortcutsFile.NewEntry("Discord", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("discord"), "", 0));
+        File.WriteAllBytes(user.ShortcutsPath, sf0.Serialize());
+    }
+    var opts = new SyncOptions
+    {
+        Artwork = false, StoreNotes = false, Target = selfTarget, StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b"),
+        ScanLaunchers = (sources, _) => sources.Contains(GameSource.Ubisoft) ? new List<LibraryGame> { Ubi("4", "Far Cry 3", @"D:\Ubisoft\games\Far Cry 3"), Ubi("13504", "Assassin's Creed Valhalla", ValhallaDir) } : new(),
+    };
+    var steam = new SteamInstall(Path.Combine(root, "Steam"));
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    var sf = ShortcutsFile.Load(user.ShortcutsPath);
+    Eq("ABZU,Assassins Creed: Valhalla,Far Cry 3", string.Join(",", sf.Entries.Select(e => e.GetString("AppName")).OrderBy(x => x)), "Discord gone, Valhalla not doubled");
+    var farCry = sf.Entries.Single(e => e.GetString("AppName") == "Far Cry 3");
+    Eq("play \"uplay://launch/4/0\"", farCry.GetString("LaunchOptions"));
+    Eq(selfTarget.Exe, farCry.GetString("Exe"));
+    var epicCollection = JsonDocument.Parse(CollectionValue(File.ReadAllText(user.CollectionsPath), "Epic Games")).RootElement.GetProperty("added")
+        .EnumerateArray().Select(x => x.GetUInt32()).ToList();
+    True(epicCollection.Contains(ShortcutsFile.ShortIdOf(sf.Entries.Single(e => e.GetString("AppName") == "ABZU"))), "ABZU in Epic Games");
+    True(!epicCollection.Contains(ShortcutsFile.ShortIdOf(farCry)), "Far Cry 3 (Ubisoft Connect) not in Epic Games");
+
+    var before = File.ReadAllBytes(user.ShortcutsPath);
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    True(before.SequenceEqual(File.ReadAllBytes(user.ShortcutsPath)), "second run changes nothing");
 });
 
 // ---------- run ----------
