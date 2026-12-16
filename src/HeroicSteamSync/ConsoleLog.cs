@@ -18,7 +18,7 @@ public sealed partial class ConsoleLog : IDisposable
         Path = path;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         _file = new StreamWriter(path, append: false, new UTF8Encoding(false)) { AutoFlush = true };
-        _file.WriteLine($"HeroicSteamSync {typeof(ConsoleLog).Assembly.GetName().Version} - {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        _file.WriteLine($"HeroicSteamSync {AppInfo.Version} - {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         _out = Console.Out; _err = Console.Error;
         Console.SetOut(new Tee(_out, _file));
         Console.SetError(new Tee(_err, _file));

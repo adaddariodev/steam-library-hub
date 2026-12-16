@@ -285,19 +285,21 @@ public static partial class Launcher
             try { proc.Kill(entireProcessTree: true); } catch { }
         };
         Console.CancelKeyPress += onCancel;
-
-        // legendary retries failed chunks forever; stop if nothing has moved for 10 minutes.
-        while (!proc.WaitForExit(1000))
+        try
         {
-            if (DateTime.UtcNow - progress.LastChange > TimeSpan.FromMinutes(10))
+            // legendary retries failed chunks forever; stop if nothing has moved for 10 minutes.
+            while (!proc.WaitForExit(1000))
             {
-                try { proc.Kill(entireProcessTree: true); } catch { }
-                progress.Done();
-                return new InstallResult(false, "no download progress for 10 minutes (network problem?)");
+                if (DateTime.UtcNow - progress.LastChange > TimeSpan.FromMinutes(10))
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                    progress.Done();
+                    return new InstallResult(false, "no download progress for 10 minutes (network problem?)");
+                }
             }
+            proc.WaitForExit();
         }
-        proc.WaitForExit();
-        Console.CancelKeyPress -= onCancel;
+        finally { Console.CancelKeyPress -= onCancel; }
         progress.Done();
 
         string text = log.ToString();

@@ -27,7 +27,7 @@ public sealed partial class SteamStore : IDisposable
     {
         _cachePath = Path.Combine(stateDir, "steam-appids.json");
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("HeroicSteamSync/0.6");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd(AppInfo.UserAgent);
         _get = httpGet ?? GetAsync;
         Load();
     }
