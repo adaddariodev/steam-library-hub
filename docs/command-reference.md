@@ -15,6 +15,8 @@ HeroicSteamSync --help
 | `--dry-run` | Shows what would change; writes nothing and doesn't touch Steam |
 | `--no-restart-steam` | If Steam is open, stop instead (by default Steam is closed cleanly with `steam -shutdown`, synced, and started again) |
 | `--no-store-notes` | Don't add the Steam Store notes |
+| `--no-steam-collection` | Don't create or update the "Steam" collection (only the games of your Steam account) |
+| `--no-icons` | Don't set the games' Steam icons in the library list |
 | `--no-pause` | Don't wait for Enter at the end when started by double-click |
 | `--hide-uninstalled-in <name>` | Also keep not-installed Epic games out of your collection `<name>` (repeatable). Your dynamic `Installed` collection is always handled |
 | `--keep-uninstalled-in-installed` | Don't touch your `Installed` collection |

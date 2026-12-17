@@ -7,6 +7,21 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
+### Added
+- **"Steam" collection:** only the games of your Steam account, without any non-Steam shortcut. It's a dynamic
+  collection, so Steam games you buy later appear by themselves; shortcuts are taken out again on every sync.
+  `--no-steam-collection` turns it off.
+- **Game icons:** games found on Steam get Steam's own icon in the library list, instead of the blank one.
+  An icon you set yourself is kept. `--no-icons` turns it off.
+
+### Fixed
+- **Steam Store notes now follow Steam's own format:** the shortcut's name is stored in the file (`shortcut_name`),
+  as Steam writes it, and names with ™, ® or accented letters get the file name Steam looks for. Old files under
+  the wrong name are removed.
+- Steam is closed while the notes are written, so an open Steam can't write its old copy back over them.
+
 ## [0.7.1] - 2026-12-17
 
 ### Fixed

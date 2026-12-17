@@ -10,6 +10,7 @@
 - [Playing and installing from Steam](#playing-and-installing-from-steam)
 - [Installed or not: how it appears in Steam](#installed-or-not-how-it-appears-in-steam)
 - [Steam Store notes](#steam-store-notes)
+- [Game icons](#game-icons)
 
 ---
 
@@ -239,6 +240,7 @@ What the tool does instead:
 | **Epic Games** collection | All your Epic games |
 | **Ubisoft** and **EA** collections | Your Ubisoft Connect and EA app games. If you already have a normal collection with that name, they are added to it and nothing in it is removed; otherwise the tool creates it. A Ubisoft or EA game bought on Epic stays in **Epic Games** |
 | Your dynamic **Installed** collection (by default) | Only the synced games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Other games you excluded yourself stay excluded |
+| **Steam** collection | Only the games of your Steam account: a dynamic collection with every non-Steam shortcut (synced or made by you or another tool) taken out with Steam's "remove from this collection" list. Steam games you buy later appear by themselves; shortcuts added later are taken out on the next sync. Turn it off with `--no-steam-collection` |
 | Other collections of yours, with `--hide-uninstalled-in <name>` | The same, for that collection |
 | Steam's built-in installed filter (left panel, *Ready to play*) | Still all Epic games: Steam has no installed flag for non-Steam games |
 
@@ -280,9 +282,23 @@ Steam Store search: https://store.steampowered.com/search/?term=Epic%20Exclusive
   them up again. "Not on Steam" is checked again after 30 days; a lookup that failed because you were offline is
   tried again on the next sync.
 - **Where:** Steam keeps notes as one file per game in `Steam\userdata\<id>\2371090\remote\`
-  (2371090 is Steam's notes app). For a non-Steam game the file is `notes_shortcut_<name>`, with every character
-  other than A–Z, a–z, 0–9 in the name replaced by `_`. The format isn't documented by Valve; this follows the
-  open-source tools NSGTT (file naming) and SteamyNotes (note layout and links).
+  (2371090 is Steam's notes app). For a non-Steam game the file is `notes_shortcut_<name>`, with spaces and ASCII
+  punctuation in the name replaced by `_` (letters such as ™ or é are kept), and the shortcut's name is also stored
+  inside the file as `shortcut_name`. The format isn't documented by Valve; this follows Steam's own notes code
+  (`GameNotesCloudStore` in Steam's web scripts). Versions up to 0.7.1 dropped ™ and accented letters from the file
+  name, so Steam never found those notes; 0.8 deletes such files when they hold only the tool's note.
+- **Steam is closed while notes are written**, like for the other files: an open Steam keeps its own copy of the
+  notes and can write it back over the new ones.
 - **Your notes are safe:** the tool only adds or updates its own note (id `heroicsync-steam-store`). Notes you wrote
   in the same file are kept as they are, and a notes file it doesn't understand is left untouched.
 - Turn it off with `--no-store-notes`.
+
+---
+
+## Game icons
+
+Games found on Steam get the small icon Steam shows for them in the library list, so they look like Steam games
+there. The icon's address comes from Steam's public `ICommunityService/GetApps` (no key needed); the image is saved
+as `Steam\userdata\<id>\config\grid\<shortcut id>_icon.jpg` and set as the shortcut's icon. An icon you chose
+yourself in the shortcut's properties is kept. Games not sold on Steam keep Steam's default icon. Turn it off with
+`--no-icons` (or `--no-art`, which skips every image).

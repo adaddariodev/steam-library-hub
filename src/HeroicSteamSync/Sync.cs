@@ -39,6 +39,14 @@ public sealed class SyncOptions
     public bool RedownloadImages { get; init; }
     /// <summary>The one collection listing all Epic games. Null = none, and none for the two launchers below.</summary>
     public string? CollectionName { get; init; } = "Epic Games";
+    /// <summary>
+    /// On by default: a dynamic collection with only the games of your Steam account (every non-Steam shortcut taken
+    /// out), refreshed on every sync.
+    /// </summary>
+    public bool SteamOnlyCollection { get; init; } = true;
+    public const string SteamOnlyCollectionName = "Steam";
+    /// <summary>On by default (with <see cref="Artwork"/>): the game's Steam icon on its shortcut, for the library list.</summary>
+    public bool Icons { get; init; } = true;
     public const string UbisoftCollectionName = "Ubisoft";
     public const string EaCollectionName = "EA";
     /// <summary>
@@ -402,7 +410,7 @@ public static class Sync
         // ---- collections (in memory)
         Collections? collections = null;
         bool anyHide = o.HideUninstalledInInstalled || o.HideUninstalledIn.Count > 0;
-        if ((o.CollectionName is not null || anyHide) && File.Exists(user.CollectionsPath))
+        if ((o.CollectionName is not null || anyHide || o.SteamOnlyCollection) && File.Exists(user.CollectionsPath))
         {
             collections = Collections.Parse(File.ReadAllText(user.CollectionsPath), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             if (collections is null) Console.Error.WriteLine("Steam's collections file has an unexpected format; collections are left alone.");
@@ -430,15 +438,57 @@ public static class Sync
                     Console.WriteLine($"No dynamic collection named \"{SyncOptions.InstalledCollectionName}\" in Steam. Create one (Steam: Collections > New dynamic collection, " +
                                       "filter Installed) and sync again to keep not-installed games out of it.");
             }
+            if (o.SteamOnlyCollection)
+                collections.SetOwnDynamicCollection(SyncOptions.SteamOnlyCollectionName, shortcuts.Entries.Select(ShortcutsFile.ShortIdOf));
             foreach (var hideIn in o.HideUninstalledIn)
                 if (collections.SetExclusions(hideIn, notInstalledIds, knownIds) == 0)
                     Console.Error.WriteLine($"No collection named \"{hideIn}\" found; existing ones: {string.Join(", ", collections.Names())}");
         }
         bool collectionChange = collections?.Changed == true;
 
+        // ---- images and icons: grid files, which Steam doesn't overwrite, so they are written while Steam is open
+        var artState = ArtworkState.Load(o.StateDir, user.AccountId);
+        if (gridRenames.Count > 0)
+        {
+            Console.WriteLine($"Moved images of {MoveGridImages(user.GridDir, gridRenames)} games to their new shortcut ids.");
+            artState.Rename(gridRenames);
+        }
+        if (o.Artwork)
+        {
+            var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero, string? OtherPortrait, string? OtherWide)>();
+            foreach (var x in known)
+            {
+                var g = x.Game!;
+                uint id = ShortcutsFile.ShortIdOf(x.Entry);
+                if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null, null, null));
+                else if (steamIds.TryGetValue(g.Id, out var sid))
+                {
+                    var img = SteamStore.LibraryImages(sid);
+                    jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero, g.ArtPortrait, g.ArtWide));
+                }
+                else if (g.ArtPortrait is not null || g.ArtWide is not null) // not on Steam: the launcher's own images
+                    jobs.Add((id, g.ArtPortrait, g.ArtWide, null, null, null, null));
+            }
+            using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
+            var results = new ArtworkResult();
+            await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (j, ct) =>
+            {
+                var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero, j.OtherPortrait, j.OtherWide);
+                lock (results) results.Add(r);
+            });
+            Console.WriteLine($"Images: {results.Written} written, {results.Unchanged} already up to date, {results.KeptCustom} kept (changed by you in Steam), {results.Failed} failed.");
+
+            if (o.Icons && await SetIconsAsync(user, known, steamIds, store, art)) shortcutsChange = true;
+            artState.Save();
+        }
+
+        // ---- Steam Store notes: worked out now, written while Steam is closed
+        var notes = o.StoreNotes ? PlanStoreNotes(user, known.Select(x => (x.Entry, x.Game!)).ToList(), steamIds) : null;
+        bool notesChange = notes is { Writes.Count: > 0 } || notes is { Deletes.Count: > 0 };
+
         // ---- Steam must be closed while we write its files
         bool steamWasRunning = o.SteamRunning();
-        if (steamWasRunning && (shortcutsChange || collectionChange))
+        if (steamWasRunning && (shortcutsChange || collectionChange || notesChange))
         {
             if (!o.RestartSteam)
             {
@@ -463,39 +513,6 @@ public static class Sync
                 WriteAtomic(user.ShortcutsPath, shortcuts.Serialize());
                 Console.WriteLine($"Wrote {user.ShortcutsPath} (backup in {backupDir}).");
             }
-            var artState = ArtworkState.Load(o.StateDir, user.AccountId);
-            if (gridRenames.Count > 0)
-            {
-                Console.WriteLine($"Moved images of {MoveGridImages(user.GridDir, gridRenames)} games to their new shortcut ids.");
-                artState.Rename(gridRenames);
-            }
-
-            if (o.Artwork)
-            {
-                var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero, string? OtherPortrait, string? OtherWide)>();
-                foreach (var x in known)
-                {
-                    var g = x.Game!;
-                    uint id = ShortcutsFile.ShortIdOf(x.Entry);
-                    if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null, null, null));
-                    else if (steamIds.TryGetValue(g.Id, out var sid))
-                    {
-                        var img = SteamStore.LibraryImages(sid);
-                        jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero, g.ArtPortrait, g.ArtWide));
-                    }
-                    else if (g.ArtPortrait is not null || g.ArtWide is not null) // not on Steam: the launcher's own images
-                        jobs.Add((id, g.ArtPortrait, g.ArtWide, null, null, null, null));
-                }
-                using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
-                var results = new ArtworkResult();
-                await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (j, ct) =>
-                {
-                    var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero, j.OtherPortrait, j.OtherWide);
-                    lock (results) results.Add(r);
-                });
-                artState.Save();
-                Console.WriteLine($"Images: {results.Written} written, {results.Unchanged} already up to date, {results.KeptCustom} kept (changed by you in Steam), {results.Failed} failed.");
-            }
 
             if (collectionChange)
             {
@@ -504,8 +521,12 @@ public static class Sync
                 Console.WriteLine("Collections updated.");
             }
 
-            if (o.StoreNotes)
-                WriteStoreNotes(user, known.Select(x => (x.Entry, x.Game!)).ToList(), steamIds);
+            if (notes is not null)
+            {
+                foreach (var path in notes.Deletes) File.Delete(path);
+                foreach (var (path, json) in notes.Writes) WriteAtomic(path, System.Text.Encoding.UTF8.GetBytes(json));
+                Console.WriteLine(notes.Summary);
+            }
         }
         finally
         {
@@ -523,16 +544,20 @@ public static class Sync
         return 0;
     }
 
+    internal sealed record NotesPlan(List<(string Path, string Json)> Writes, List<string> Deletes, string Summary);
+
     /// <summary>
-    /// Adds a "Steam Store" note to every synced game: the link to its Steam Store page when the game is sold on
-    /// Steam, otherwise a link to the Steam Store search for its title (replaced by the page link once it's found).
-    /// Notes are separate files, so they are written whether or not anything else changed.
+    /// A "Steam Store" note for every synced game: the link to its Steam Store page when the game is sold on Steam,
+    /// otherwise a link to the Steam Store search for its title (replaced by the page link once it's found).
+    /// Notes files from versions up to 0.7.1 whose name Steam doesn't read (names with ™, é, ...) are deleted when
+    /// they hold only the tool's note.
     /// </summary>
-    private static void WriteStoreNotes(SteamUser user, List<(KvNode Entry, LibraryGame Game)> synced, IReadOnlyDictionary<string, uint> steamIds)
+    internal static NotesPlan PlanStoreNotes(SteamUser user, List<(KvNode Entry, LibraryGame Game)> synced, IReadOnlyDictionary<string, uint> steamIds)
     {
-        Directory.CreateDirectory(user.NotesDir);
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        int written = 0, upToDate = 0, skipped = 0, searchLinks = 0;
+        var writes = new List<(string, string)>();
+        var deletes = new List<string>();
+        int upToDate = 0, skipped = 0, searchLinks = 0;
         foreach (var (entry, game) in synced.OrderBy(x => x.Entry.GetString("AppName"), StringComparer.OrdinalIgnoreCase))
         {
             string content;
@@ -541,15 +566,56 @@ public static class Sync
             var name = entry.GetString("AppName");
             var path = Path.Combine(user.NotesDir, SteamNotes.FileName(name));
             string? existing = File.Exists(path) ? File.ReadAllText(path) : null;
-            switch (SteamNotes.Apply(existing, content, now, out var json))
+            switch (SteamNotes.Apply(existing, content, now, out var json, name))
             {
-                case SteamNotes.Result.Write: WriteAtomic(path, System.Text.Encoding.UTF8.GetBytes(json!)); written++; break;
+                case SteamNotes.Result.Write: writes.Add((path, json!)); break;
                 case SteamNotes.Result.UpToDate: upToDate++; break;
                 default: skipped++; Console.Error.WriteLine($"  ! notes file for \"{name}\" has an unknown format; left alone"); break;
             }
+            var oldPath = Path.Combine(user.NotesDir, SteamNotes.OldFileName(name));
+            if (!string.Equals(oldPath, path, StringComparison.Ordinal) && File.Exists(oldPath) && SteamNotes.OnlyOurNote(File.ReadAllText(oldPath)))
+                deletes.Add(oldPath);
         }
-        Console.WriteLine($"Steam Store notes: {written} written, {upToDate} already up to date, {searchLinks} not found on Steam (link to the Steam Store search)" +
-                          (skipped > 0 ? $", {skipped} skipped (unreadable notes file)." : "."));
+        var summary = $"Steam Store notes: {writes.Count} written, {upToDate} already up to date, {searchLinks} not found on Steam (link to the Steam Store search)" +
+                      (deletes.Count > 0 ? $", {deletes.Count} old misnamed notes files removed" : "") +
+                      (skipped > 0 ? $", {skipped} skipped (unreadable notes file)." : ".");
+        return new NotesPlan(writes, deletes, summary);
+    }
+
+    /// <summary>
+    /// Gives every synced game found on Steam the icon Steam shows for it in the library list: downloaded to
+    /// grid\&lt;id&gt;_icon.jpg and set as the shortcut's icon. An icon you chose yourself (any other path) is kept.
+    /// True when a shortcut changed.
+    /// </summary>
+    private static async Task<bool> SetIconsAsync(SteamUser user, List<(KvNode Entry, string Id, LibraryGame? Game)> known,
+        IReadOnlyDictionary<string, uint> steamIds, SteamStore store, Artwork art)
+    {
+        var wanted = known.Where(x => steamIds.ContainsKey(x.Game!.Id) && IsOurIcon(user.GridDir, x.Entry)).ToList();
+        if (wanted.Count == 0) return false;
+        var urls = await store.IconUrlsAsync(wanted.Select(x => steamIds[x.Game!.Id]), CancellationToken.None);
+        int set = 0, failed = 0;
+        bool changed = false;
+        await Parallel.ForEachAsync(wanted, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (x, ct) =>
+        {
+            if (!urls.TryGetValue(steamIds[x.Game!.Id], out var candidates)) return;
+            var (outcome, path) = await art.RefreshIconAsync(ShortcutsFile.ShortIdOf(x.Entry), candidates, ct);
+            lock (urls)
+            {
+                if (outcome == ArtworkOutcome.Failed) failed++;
+                if (path is not null && ShortcutsFile.SetIcon(x.Entry, path)) { changed = true; set++; }
+            }
+        });
+        Console.WriteLine($"Icons: {set} set, {wanted.Count - set - failed} already set or without a Steam icon, {failed} failed.");
+        return changed;
+    }
+
+    /// <summary>The shortcut has no icon, or one the tool set (grid\&lt;id&gt;_icon.*).</summary>
+    internal static bool IsOurIcon(string gridDir, KvNode entry)
+    {
+        var icon = entry.GetString("icon");
+        if (icon.Length == 0) return true;
+        return string.Equals(Path.GetDirectoryName(icon), gridDir, StringComparison.OrdinalIgnoreCase) &&
+               Path.GetFileNameWithoutExtension(icon).EndsWith("_icon", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Renames grid images when a shortcut's id changed, so its artwork follows it. Never overwrites.</summary>
@@ -560,7 +626,7 @@ public static class Sync
         foreach (var (from, to) in renames)
         {
             bool any = false;
-            foreach (var suffix in new[] { "p", "", "_hero", "_logo" })
+            foreach (var suffix in new[] { "p", "", "_hero", "_logo", "_icon" })
                 foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".webp" })
                 {
                     var src = Path.Combine(gridDir, $"{from}{suffix}{ext}");

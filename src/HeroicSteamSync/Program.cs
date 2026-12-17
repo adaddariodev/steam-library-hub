@@ -30,6 +30,8 @@ Sync options:
   --collection <name>           Name of the collection with all Epic games (default "Epic Games")
   --no-collection               Don't create or update any collection (Epic Games, Ubisoft, EA)
   --no-store-notes              Don't add the "Steam Store" link note to the games
+  --no-steam-collection         Don't create or update the "Steam" collection (only your Steam games)
+  --no-icons                    Don't set the games' Steam icons
   --no-pause                    Don't wait for Enter at the end when started by double-click
   --include-apps                Also add apps from your Epic library (Discord, ...); left out by default
   --prune                       Remove shortcuts of games no longer in your libraries
@@ -80,6 +82,8 @@ try
     Flag("--include-third-party"); // still accepted: Epic games run by Ubisoft Connect / the EA app follow menu choices 1 and 2
     bool noRestart = Flag("--no-restart-steam");
     bool noNotes = Flag("--no-store-notes");
+    bool noSteamCollection = Flag("--no-steam-collection");
+    bool noIcons = Flag("--no-icons");
     bool includeApps = Flag("--include-apps");
     bool prune = Flag("--prune");
     bool noArt = Flag("--no-art");
@@ -169,6 +173,8 @@ try
         DryRun = dryRun,
         RestartSteam = !noRestart,
         StoreNotes = !noNotes,
+        SteamOnlyCollection = !noSteamCollection,
+        Icons = !noIcons,
         Sources = sources,
         OneCopy = oneCopy,
         SteamApiKey = settings.SteamApiKey,
