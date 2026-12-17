@@ -60,6 +60,10 @@ One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
 
 ## Quick start
 
+> **Shortcut:** you can skip steps 1 and 1b. On every sync started by hand, the exe checks the launchers you picked
+> and offers to install what's missing (with winget, Windows' own installer) and to open each launcher so you can
+> sign in. The steps below say what it checks.
+
 ### 1. Install and prepare Heroic
 
 1. Install Heroic Games Launcher for Windows from <https://heroicgameslauncher.com>.
@@ -70,7 +74,21 @@ One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
    when you install a game from Steam (Heroic's own default is `%USERPROFILE%\Games\Heroic`).
 5. **Close Heroic** (also from the system tray). See [why](docs/user-guide.md#playing-and-installing-from-steam).
 
-You don't need to install games from Heroic: the tool can do that from Steam.
+You don't need to install games from Heroic: the tool can do that from Steam. You don't need the Epic Games
+Launcher either: Heroic replaces it. Without Heroic, Epic games are skipped.
+
+### 1b. Ubisoft Connect and EA app (only if you want their games)
+
+The tool reads what these launchers keep on your PC, and their games start through them, so keep them installed:
+
+1. **Ubisoft Connect:** install it and sign in once on this PC. It then keeps your library in its local cache,
+   which the tool reads.
+2. **EA app:** install it, sign in, and open your **Library** once, until your games appear. The EA app writes them
+   to its log, and the tool remembers what it found. Open the Library again after you buy a new EA game, then sync.
+3. You can close both launchers before syncing; Play in Steam opens them when needed.
+
+Games you bought on Epic that run through Ubisoft Connect or the EA app also need that launcher installed.
+If you skip this step, the sync just adds the installed games it finds for that launcher, or none.
 
 ### 2. Download the tool
 
@@ -88,7 +106,8 @@ Windows SmartScreen may warn the first time, because the exe is not code-signed.
 ### 3. First sync
 
 **Double-click `HeroicSteamSync.exe`** and answer the two questions of the [menu](docs/user-guide.md#the-sync-menu) by typing a
-number and pressing Enter (Enter alone keeps the choice shown in brackets). If Steam is open, the tool closes it
+number and pressing Enter (Enter alone keeps the choice shown in brackets). It then checks your launchers and helps
+you set up any that's missing (see the shortcut above). If Steam is open, the tool closes it
 cleanly, syncs, and starts it again. The window stays open at the end until you press Enter, so you can read what it did, and the
 same output is saved to `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`.
 

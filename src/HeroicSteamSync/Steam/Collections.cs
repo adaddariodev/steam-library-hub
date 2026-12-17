@@ -65,6 +65,43 @@ public sealed class Collections
     }
 
     /// <summary>
+    /// Creates or updates one of our own dynamic collections: no filter (every game in the library), minus the games in
+    /// <paramref name="removed"/>, Steam's own "remove from this collection" list. Steam keeps it up to date by itself
+    /// for Steam games bought later; the removed list is refreshed on every sync.
+    /// </summary>
+    public void SetOwnDynamicCollection(string name, IEnumerable<uint> removed)
+    {
+        string id = KeyFor(name);
+        string fullKey = $"user-collections.{id}";
+        var ids = removed.Distinct().OrderBy(x => x).ToList();
+
+        int index = IndexOfKey(fullKey);
+        if (index >= 0 && ReadValue(index) is { } current && current["filterSpec"] is JsonObject
+            && Ids(current["removed"]).SetEquals(ids) && Ids(current["added"]).Count == 0
+            && (string?)current["name"] == name && _all[index]![1]!["version"] is not null)
+            return; // already right
+
+        var groups = new JsonArray();
+        for (int g = 0; g < 9; g++) // the nine filter groups Steam writes; the first one accepts a union
+            groups.Add((JsonNode)new JsonObject { ["rgOptions"] = new JsonArray(), ["bAcceptUnion"] = g == 0 });
+        var value = new JsonObject
+        {
+            ["id"] = id,
+            ["name"] = name,
+            ["added"] = new JsonArray(),
+            ["removed"] = new JsonArray(ids.Select(x => (JsonNode)JsonValue.Create(x)).ToArray()),
+            ["filterSpec"] = new JsonObject
+            {
+                ["nFormatVersion"] = 2,
+                ["strSearchText"] = "",
+                ["filterGroups"] = groups,
+                ["setSuggestions"] = new JsonObject(),
+            },
+        };
+        Put(index, fullKey, value);
+    }
+
+    /// <summary>
     /// Puts these games in the collection called <paramref name="name"/>. If you already have a normal (not dynamic)
     /// collection with that name, they are added to it and nothing in it is removed; otherwise the tool keeps its own,
     /// which lists exactly these games. No empty collection is created.

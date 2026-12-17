@@ -55,6 +55,14 @@ public sealed class Artwork : IDisposable
         return r;
     }
 
+    /// <summary>The shortcut's icon, grid\&lt;id&gt;_icon.*: the outcome and the file's path (null when there is none).</summary>
+    public async Task<(ArtworkOutcome Outcome, string? Path)> RefreshIconAsync(uint shortId, string[] candidates, CancellationToken ct)
+    {
+        string baseName = $"{shortId}_icon";
+        var outcome = await SlotAsync(baseName, ct, candidates);
+        return (outcome, Find(_gridDir, baseName));
+    }
+
     private async Task<ArtworkOutcome> SlotAsync(string baseName, CancellationToken ct, params string?[] candidates)
     {
         var sources = candidates.OfType<string>().Distinct().ToList();
@@ -181,7 +189,7 @@ public sealed class ArtworkState
     {
         lock (_lock)
             foreach (var (from, to) in renames)
-                foreach (var suffix in new[] { "p", "", "_hero", "_logo" })
+                foreach (var suffix in new[] { "p", "", "_hero", "_logo", "_icon" })
                     if (_slots.Remove($"{from}{suffix}", out var v)) _slots[$"{to}{suffix}"] = v;
     }
 
