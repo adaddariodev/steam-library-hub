@@ -669,6 +669,43 @@ Test("Icons: Steam's GetApps answer gives icon hashes; only empty or tool-set ic
     True(!Sync.IsOurIcon(grid, e), "your own icon is kept");
 });
 
+Test("Setup check: ready launchers pass, a missing one is installed on yes, sign-in is offered, a no skips it", () =>
+{
+    var states = new Dictionary<GameSource, LauncherState>
+    {
+        [GameSource.Epic] = LauncherState.Missing, [GameSource.Ubisoft] = LauncherState.Ready, [GameSource.EA] = LauncherState.NoLibrary,
+    };
+    var installed = new List<string>(); var opened = new List<GameSource>();
+    bool Install(LauncherNeeds n) { installed.Add(n.WingetId); states[n.Source] = LauncherState.NoLibrary; return true; }
+    void Open(GameSource g) { opened.Add(g); if (g == GameSource.Epic) states[g] = LauncherState.Ready; }
+    var output = new StringWriter();
+    // Epic: yes install, yes open (then Enter); EA: no to opening.
+    var ready = Setup.Ensure(SyncOptions.AllSources, g => states[g], Install, Open, new StringReader("\ny\n\nn\n"), output);
+    Eq("HeroicGamesLauncher.HeroicGamesLauncher", string.Join(",", installed));
+    Eq("Epic", string.Join(",", opened));
+    True(ready.SetEquals(SyncOptions.AllSources), "Epic set up; Ubisoft ready; EA kept (its installed games are still found)");
+    True(output.ToString().Contains("[OK] Ubisoft Connect: ready"), output.ToString());
+    True(output.ToString().Contains("Close Heroic"), "sign-in steps shown");
+
+    states[GameSource.Epic] = LauncherState.Missing;
+    var skipped = Setup.Ensure(new HashSet<GameSource> { GameSource.Epic }, g => states[g], _ => throw new Exception("not asked"), _ => { },
+        new StringReader("n\n"), new StringWriter());
+    Eq(0, skipped.Count, "no to installing: Epic skipped this time");
+
+    var report = new StringWriter();
+    var noAsk = Setup.Ensure(SyncOptions.AllSources, g => g == GameSource.EA ? LauncherState.NoLibrary : LauncherState.Missing,
+        _ => throw new Exception("never installs without asking"), _ => throw new Exception("never opens without asking"), null, report);
+    Eq("EA", string.Join(",", noAsk), "without a console: only reports; EA's installed games still synced");
+    True(report.ToString().Contains("Heroic Games Launcher: not installed"), report.ToString());
+});
+
+Test("Setup check: the program of a registered link type", () =>
+{
+    Eq(@"C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EALaunchHelper.exe", Setup.ExeOf("\"C:\\Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EALaunchHelper.exe\" \"%1\""));
+    Eq(@"C:\Ubisoft\upc.exe", Setup.ExeOf(@"C:\Ubisoft\upc.exe %1"));
+    Eq(null, Setup.ExeOf("rundll32"));
+});
+
 Test("Collections: an extra collection from an older version is removed the way Steam records deletions", () =>
 {
     var c = Collections.Parse(File.ReadAllText(Fixture("collections.json")), 1)!;
@@ -802,7 +839,7 @@ Test("Menu: numbers typed in the console", () =>
     var current = new HashSet<GameSource> { GameSource.Epic };
     var output = new StringWriter();
     Eq("Epic", S(Menu.AskSources(current, new StringReader("\n"), output)), "Enter keeps the last choice");
-    True(output.ToString().Contains("1. Agree to sync games from Ubisoft Connect") && output.ToString().Contains("4. Sync all") && output.ToString().Contains("[3]"), output.ToString());
+    True(output.ToString().Contains("1. Ubisoft Connect games") && output.ToString().Contains("4. All of them") && output.ToString().Contains("[3]"), output.ToString());
     Eq("EA", S(Menu.AskSources(current, new StringReader("9\n2\n"), new StringWriter())), "wrong answer: asked again");
     Eq("Epic", S(Menu.AskSources(current, new StringReader(""), new StringWriter())), "no input (closed console): last choice");
     True(Menu.AskOneCopy(false, new StringReader("1\n"), new StringWriter()), "1 = one copy");

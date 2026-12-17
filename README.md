@@ -60,6 +60,10 @@ One small `.exe` (`HeroicSteamSync.exe`), no .NET install needed.
 
 ## Quick start
 
+> **Shortcut:** you can skip steps 1 and 1b. On every sync started by hand, the exe checks the launchers you picked
+> and offers to install what's missing (with winget, Windows' own installer) and to open each launcher so you can
+> sign in. The steps below say what it checks.
+
 ### 1. Install and prepare Heroic
 
 1. Install Heroic Games Launcher for Windows from <https://heroicgameslauncher.com>.
@@ -102,7 +106,8 @@ Windows SmartScreen may warn the first time, because the exe is not code-signed.
 ### 3. First sync
 
 **Double-click `HeroicSteamSync.exe`** and answer the two questions of the [menu](docs/user-guide.md#the-sync-menu) by typing a
-number and pressing Enter (Enter alone keeps the choice shown in brackets). If Steam is open, the tool closes it
+number and pressing Enter (Enter alone keeps the choice shown in brackets). It then checks your launchers and helps
+you set up any that's missing (see the shortcut above). If Steam is open, the tool closes it
 cleanly, syncs, and starts it again. The window stays open at the end until you press Enter, so you can read what it did, and the
 same output is saved to `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`.
 

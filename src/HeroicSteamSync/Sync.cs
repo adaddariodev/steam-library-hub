@@ -331,12 +331,12 @@ public static class Sync
             : throw new InvalidOperationException("No shortcut target and no Heroic."));
         var urlTarget = o.UrlTarget ?? target;
 
-        Console.WriteLine($"Syncing: {Describe(o.Sources, o.OneCopy)}");
+        Ui.Section("Reading your game libraries");
+        Ui.Info($"Syncing: {Describe(o.Sources, o.OneCopy)}");
         using var store = new SteamStore(o.StateDir, o.HttpGet);
         var library = ReadLibrary(heroic, o, store.Get, out var summary, out var ownedUnknown);
-        if (summary.Length > 0) Console.WriteLine(summary);
-        Console.WriteLine($"Steam user: {user.AccountId}   shortcuts: {user.ShortcutsPath}");
-        Console.WriteLine($"Shortcuts run: {target.Exe} {target.LaunchPrefix}...");
+        foreach (var line in summary.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) Ui.Ok(line);
+        Ui.Info($"Steam account folder: {user.AccountId}");
         var libById = library.GroupBy(g => g.Id).ToDictionary(g => g.Key, g => g.First());
         var picked = library.Where(g => o.Sources.Contains(g.Source) && !g.IsApp).ToList();
 
@@ -345,22 +345,26 @@ public static class Sync
         bool needIds = o.OneCopy || o.StoreNotes || (o.Artwork && picked.Any(g => !g.FromEpic));
         if (needIds && picked.Count > 0)
         {
-            Console.WriteLine($"Looking up the Steam versions of {picked.Count} games (remembered after the first time)...");
+            Ui.Section("Finding each game on the Steam Store");
+            Ui.Info($"Looking up {picked.Count} games (only new ones take time; answers are remembered)...");
             await Parallel.ForEachAsync(picked, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (g, ct) =>
             {
                 if (await store.ResolveAsync(g, ct) is uint id) steamIds[g.Id] = id;
             });
             store.Save();
+            Ui.Ok($"{steamIds.Count} of {picked.Count} games are also sold on Steam.");
         }
         IReadOnlySet<uint>? owned = null;
         if (o.OneCopy)
         {
             var r = await SteamOwnership.LoadAsync(steam, user, o.SteamApiKey, o.HttpGet ?? store.Get, CancellationToken.None);
             owned = r.AppIds;
-            Console.WriteLine($"Games you have on Steam: {r.Description}.");
+            Ui.Ok($"Games you own on Steam: {r.Description}.");
             if (!r.Complete)
-                Console.WriteLine("  Games you own on Steam but never installed or played on this PC are not known; add a Steam Web API key " +
-                                  "(--steam-api-key, see the README) to check your whole Steam library.");
+            {
+                Ui.Warn("Steam games you never installed or played on this PC are not known, so they may be added again.");
+                Ui.Info("Add a Steam Web API key to check your whole Steam library (see the README).");
+            }
         }
 
         var shortcuts = ShortcutsFile.Load(user.ShortcutsPath);
@@ -368,14 +372,32 @@ public static class Sync
         ShortcutTarget TargetFor(LibraryGame g) => g.FromEpic ? target : urlTarget;
         static string Tag(LibraryGame g) => g.Source == GameSource.Epic ? "" : $"  [{LibraryGame.LauncherLabel(g.Source)}]";
 
-        foreach (var (g, reason) in plan.Skipped) Console.WriteLine($"  - skip {g.Title}: {reason}");
-        foreach (var g in plan.ToAdd) Console.WriteLine($"  + add  {plan.NameOf(g)}{(g.IsInstalled ? "" : "  (not installed)")}{Tag(g)}");
-        foreach (var (e, reason) in plan.ToRemove) Console.WriteLine($"  x remove {e.GetString("AppName")} ({reason})");
-        foreach (var (g, e) in plan.ToUpdate)
-            Console.WriteLine($"  ~ update {plan.NameOf(g)}{(e.GetString("AppName") != plan.NameOf(g) ? $" (was \"{e.GetString("AppName")}\")" : "")}");
-        Console.WriteLine($"Already in Steam: {plan.Existing.Count} (to update: {plan.ToUpdate.Count}). To add: {plan.ToAdd.Count}. To remove: {plan.ToRemove.Count}.");
+        Ui.Section("What changes in Steam");
+        if (plan.ToAdd.Count > 0)
+        {
+            Console.WriteLine($"  New games ({plan.ToAdd.Count}):");
+            foreach (var g in plan.ToAdd) Console.WriteLine($"    + {plan.NameOf(g)}{Tag(g)}{(g.IsInstalled ? "" : "  (not installed yet)")}");
+        }
+        if (plan.ToUpdate.Count > 0)
+        {
+            Console.WriteLine($"  Updated ({plan.ToUpdate.Count}):");
+            foreach (var (g, e) in plan.ToUpdate)
+                Console.WriteLine($"    ~ {plan.NameOf(g)}{(e.GetString("AppName") != plan.NameOf(g) ? $" (was \"{e.GetString("AppName")}\")" : "")}");
+        }
+        if (plan.ToRemove.Count > 0)
+        {
+            Console.WriteLine($"  Removed ({plan.ToRemove.Count}):");
+            foreach (var (e, reason) in plan.ToRemove) Console.WriteLine($"    x {e.GetString("AppName")} ({reason})");
+        }
+        if (plan.Skipped.Count > 0)
+        {
+            Console.WriteLine($"  Not added ({plan.Skipped.Count}):");
+            foreach (var (g, reason) in plan.Skipped) Console.WriteLine($"    - {g.Title}: {reason}");
+        }
+        int unchanged = plan.Existing.Count - plan.ToUpdate.Count;
+        Ui.Ok($"{plan.ToAdd.Count} new, {plan.ToUpdate.Count} updated, {plan.ToRemove.Count} removed, {unchanged} already up to date.");
 
-        if (o.DryRun) { Console.WriteLine("Dry run: nothing was changed."); return 0; }
+        if (o.DryRun) { Ui.Warn("Test run (--dry-run): nothing was changed."); return 0; }
 
         // ---- apply shortcut changes in memory
         var gridRenames = new List<(uint From, uint To)>();
@@ -413,7 +435,7 @@ public static class Sync
         if ((o.CollectionName is not null || anyHide || o.SteamOnlyCollection) && File.Exists(user.CollectionsPath))
         {
             collections = Collections.Parse(File.ReadAllText(user.CollectionsPath), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-            if (collections is null) Console.Error.WriteLine("Steam's collections file has an unexpected format; collections are left alone.");
+            if (collections is null) Ui.Warn("Steam's collections file has an unexpected format, so collections are left alone.");
         }
         if (collections is not null)
         {
@@ -433,24 +455,27 @@ public static class Sync
             {
                 int n = collections.SetExclusions(SyncOptions.InstalledCollectionName, notInstalledIds, knownIds, dynamicOnly: true);
                 if (n > 0)
-                    Console.WriteLine($"\"{SyncOptions.InstalledCollectionName}\": {notInstalledIds.Count} not-installed games kept out, {installedIds.Count} installed ones in.");
+                    Ui.Ok($"\"{SyncOptions.InstalledCollectionName}\" collection: {installedIds.Count} installed games in, {notInstalledIds.Count} not-installed kept out.");
                 else
-                    Console.WriteLine($"No dynamic collection named \"{SyncOptions.InstalledCollectionName}\" in Steam. Create one (Steam: Collections > New dynamic collection, " +
-                                      "filter Installed) and sync again to keep not-installed games out of it.");
+                {
+                    Ui.Info($"Tip: create a dynamic collection named \"{SyncOptions.InstalledCollectionName}\" in Steam (Collections > New dynamic collection,");
+                    Ui.Info("filter Installed) and sync again: it will show only the games you really have installed.");
+                }
             }
             if (o.SteamOnlyCollection)
                 collections.SetOwnDynamicCollection(SyncOptions.SteamOnlyCollectionName, shortcuts.Entries.Select(ShortcutsFile.ShortIdOf));
             foreach (var hideIn in o.HideUninstalledIn)
                 if (collections.SetExclusions(hideIn, notInstalledIds, knownIds) == 0)
-                    Console.Error.WriteLine($"No collection named \"{hideIn}\" found; existing ones: {string.Join(", ", collections.Names())}");
+                    Ui.Warn($"No collection named \"{hideIn}\". Your collections: {string.Join(", ", collections.Names())}");
         }
         bool collectionChange = collections?.Changed == true;
 
         // ---- images and icons: grid files, which Steam doesn't overwrite, so they are written while Steam is open
+        Ui.Section("Updating Steam");
         var artState = ArtworkState.Load(o.StateDir, user.AccountId);
         if (gridRenames.Count > 0)
         {
-            Console.WriteLine($"Moved images of {MoveGridImages(user.GridDir, gridRenames)} games to their new shortcut ids.");
+            Ui.Ok($"Images of {MoveGridImages(user.GridDir, gridRenames)} renamed games moved along with them.");
             artState.Rename(gridRenames);
         }
         if (o.Artwork)
@@ -476,7 +501,10 @@ public static class Sync
                 var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero, j.OtherPortrait, j.OtherWide);
                 lock (results) results.Add(r);
             });
-            Console.WriteLine($"Images: {results.Written} written, {results.Unchanged} already up to date, {results.KeptCustom} kept (changed by you in Steam), {results.Failed} failed.");
+            var imgLine = $"Images: {results.Written} downloaded, {results.Unchanged} already up to date" +
+                          (results.KeptCustom > 0 ? $", {results.KeptCustom} kept because you changed them in Steam" : "") + ".";
+            Ui.Ok(imgLine);
+            if (results.Failed > 0) Ui.Warn($"{results.Failed} images could not be downloaded; the next sync tries again.");
 
             if (o.Icons && await SetIconsAsync(user, known, steamIds, store, art)) shortcutsChange = true;
             artState.Save();
@@ -492,13 +520,13 @@ public static class Sync
         {
             if (!o.RestartSteam)
             {
-                Console.Error.WriteLine("Steam is running. Steam overwrites these files when it exits, so close Steam first (or run without --no-restart-steam).");
+                Ui.Error("Steam is open. Close Steam and run the sync again (or run it without --no-restart-steam).");
                 return 2;
             }
-            Console.WriteLine("Steam is open: asking it to close (steam -shutdown), it will be started again at the end...");
+            Ui.Info("Closing Steam while its files are updated. It starts again by itself at the end...");
             if (!steam.Shutdown(TimeSpan.FromSeconds(60)))
             {
-                Console.Error.WriteLine("Steam did not close within 60 s. Nothing was changed. Close Steam yourself and run again.");
+                Ui.Error("Steam did not close within a minute, so nothing was changed. Close Steam yourself and run the sync again.");
                 return 3;
             }
         }
@@ -511,36 +539,38 @@ public static class Sync
             {
                 Backup(user.ShortcutsPath, backupDir);
                 WriteAtomic(user.ShortcutsPath, shortcuts.Serialize());
-                Console.WriteLine($"Wrote {user.ShortcutsPath} (backup in {backupDir}).");
+                Ui.Ok("Games saved to Steam.");
+                Ui.Info($"Backup of the previous list: {backupDir}");
             }
 
             if (collectionChange)
             {
                 Backup(user.CollectionsPath, backupDir);
                 WriteAtomic(user.CollectionsPath, System.Text.Encoding.UTF8.GetBytes(collections!.ToJson()));
-                Console.WriteLine("Collections updated.");
+                Ui.Ok("Collections updated.");
             }
 
             if (notes is not null)
             {
                 foreach (var path in notes.Deletes) File.Delete(path);
                 foreach (var (path, json) in notes.Writes) WriteAtomic(path, System.Text.Encoding.UTF8.GetBytes(json));
-                Console.WriteLine(notes.Summary);
+                Ui.Ok(notes.Summary);
             }
         }
         finally
         {
             if (steamWasRunning && o.RestartSteam)
             {
-                Console.WriteLine("Starting Steam again...");
+                Ui.Info("Starting Steam again...");
                 try { steam.Start(); }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
                 {
-                    Console.Error.WriteLine($"Could not start Steam again ({ex.Message}); start it yourself.");
+                    Ui.Warn($"Could not start Steam again ({ex.Message}). Please start it yourself.");
                 }
             }
         }
-        Console.WriteLine("Done.");
+        Console.WriteLine();
+        Ui.Ok("All done. Your games are in Steam.");
         return 0;
     }
 
@@ -570,15 +600,16 @@ public static class Sync
             {
                 case SteamNotes.Result.Write: writes.Add((path, json!)); break;
                 case SteamNotes.Result.UpToDate: upToDate++; break;
-                default: skipped++; Console.Error.WriteLine($"  ! notes file for \"{name}\" has an unknown format; left alone"); break;
+                default: skipped++; Ui.Warn($"The notes file of \"{name}\" has an unknown format, so it was left alone."); break;
             }
             var oldPath = Path.Combine(user.NotesDir, SteamNotes.OldFileName(name));
             if (!string.Equals(oldPath, path, StringComparison.Ordinal) && File.Exists(oldPath) && SteamNotes.OnlyOurNote(File.ReadAllText(oldPath)))
                 deletes.Add(oldPath);
         }
-        var summary = $"Steam Store notes: {writes.Count} written, {upToDate} already up to date, {searchLinks} not found on Steam (link to the Steam Store search)" +
-                      (deletes.Count > 0 ? $", {deletes.Count} old misnamed notes files removed" : "") +
-                      (skipped > 0 ? $", {skipped} skipped (unreadable notes file)." : ".");
+        var summary = $"Steam Store links (in each game's Notes): {writes.Count} written, {upToDate} already up to date" +
+                      (searchLinks > 0 ? $"; {searchLinks} games not found on Steam link to a Store search instead" : "") +
+                      (deletes.Count > 0 ? $"; {deletes.Count} old notes files with a wrong name removed" : "") +
+                      (skipped > 0 ? $"; {skipped} skipped (notes file in an unknown format)." : ".");
         return new NotesPlan(writes, deletes, summary);
     }
 
@@ -605,7 +636,8 @@ public static class Sync
                 if (path is not null && ShortcutsFile.SetIcon(x.Entry, path)) { changed = true; set++; }
             }
         });
-        Console.WriteLine($"Icons: {set} set, {wanted.Count - set - failed} already set or without a Steam icon, {failed} failed.");
+        Ui.Ok($"Icons: {set} set, {wanted.Count - set - failed} already set or without a Steam icon.");
+        if (failed > 0) Ui.Warn($"{failed} icons could not be downloaded; the next sync tries again.");
         return changed;
     }
 

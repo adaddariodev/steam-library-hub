@@ -13,8 +13,15 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 - **"Steam" collection:** only the games of your Steam account, without any non-Steam shortcut. It's a dynamic
   collection, so Steam games you buy later appear by themselves; shortcuts are taken out again on every sync.
   `--no-steam-collection` turns it off.
+- **Launcher check before every sync:** the exe checks that the launchers you picked are installed and signed in.
+  When started by hand, it offers to install a missing one with winget (or opens its download page) and to open it
+  so you can sign in, with the steps to follow. A launcher you don't set up is skipped for that sync.
 - **Game icons:** games found on Steam get Steam's own icon in the library list, instead of the blank one.
   An icon you set yourself is kept. `--no-icons` turns it off.
+
+### Changed
+- Clearer console: sections ("Reading your game libraries", "What changes in Steam", "Updating Steam"), [OK] and
+  [!!] marks in colour, plain-language menu questions, and a one-line summary of what changed.
 
 ### Fixed
 - **Steam Store notes now follow Steam's own format:** the shortcut's name is stored in the file (`shortcut_name`),
