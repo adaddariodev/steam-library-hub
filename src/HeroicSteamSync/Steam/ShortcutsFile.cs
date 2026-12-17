@@ -115,6 +115,14 @@ public sealed class ShortcutsFile
         else entry.Children.Insert(0, KvNode.Int("appid", id));
     }
 
+    /// <summary>Sets the shortcut's icon (a local image path). True when it changed.</summary>
+    public static bool SetIcon(KvNode entry, string icon)
+    {
+        if (entry.GetString("icon") == icon) return false;
+        Set(entry, "icon", icon);
+        return true;
+    }
+
     private static void Set(KvNode entry, string key, string value)
     {
         var node = entry.Get(key);

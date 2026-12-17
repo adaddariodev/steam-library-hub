@@ -30,6 +30,8 @@ Sync options:
   --collection <name>           Name of the collection with all Epic games (default "Epic Games")
   --no-collection               Don't create or update any collection (Epic Games, Ubisoft, EA)
   --no-store-notes              Don't add the "Steam Store" link note to the games
+  --no-steam-collection         Don't create or update the "Steam" collection (only your Steam games)
+  --no-icons                    Don't set the games' Steam icons
   --no-pause                    Don't wait for Enter at the end when started by double-click
   --include-apps                Also add apps from your Epic library (Discord, ...); left out by default
   --prune                       Remove shortcuts of games no longer in your libraries
@@ -80,6 +82,8 @@ try
     Flag("--include-third-party"); // still accepted: Epic games run by Ubisoft Connect / the EA app follow menu choices 1 and 2
     bool noRestart = Flag("--no-restart-steam");
     bool noNotes = Flag("--no-store-notes");
+    bool noSteamCollection = Flag("--no-steam-collection");
+    bool noIcons = Flag("--no-icons");
     bool includeApps = Flag("--include-apps");
     bool prune = Flag("--prune");
     bool noArt = Flag("--no-art");
@@ -128,7 +132,7 @@ try
             string extra = g.IsApp ? "  (app, not synced)" : g.FromEpic && g.Source != GameSource.Epic ? $"  (Epic, runs in {LibraryGame.LauncherLabel(g.Source)})" : "";
             Console.WriteLine($"{state} {LibraryGame.LauncherLabel(g.Source),-15} {g.Title}  ({g.Key}){extra}");
         }
-        if (heroicForList is null) Console.WriteLine("Heroic was not found, so no Epic games are listed.");
+        if (heroicForList is null) Console.WriteLine("Heroic isn't installed, so no Epic games are listed.");
         Console.WriteLine(summary);
         return 0;
     }
@@ -154,10 +158,17 @@ try
     settings.Sources = sources;
     settings.OneCopy = oneCopy;
     if (!dryRun) settings.Save(stateDir);
-    Console.WriteLine();
 
-    var heroic = TryHeroic(required: sources.Contains(GameSource.Epic) || directHeroic);
-    if (heroic is null) Console.WriteLine("Heroic was not found: Epic games are skipped.");
+    // ---- are the picked launchers installed and signed in? Offers to install / open them when started by hand.
+    sources = Setup.Ensure(sources, s => Setup.Check(s, heroicExe, heroicData, stateDir), Setup.InstallWithWinget,
+        s => Setup.Open(s, heroicExe, heroicData), interactive ? Console.In : null, Console.Out);
+    if (sources.Count == 0)
+    {
+        Ui.Error("Nothing to sync: none of the launchers you picked is ready. Set one up and run the sync again.");
+        return 1;
+    }
+
+    var heroic = TryHeroic(required: directHeroic);
     var self = ShortcutTarget.Self();
     var target = directHeroic ? ShortcutTarget.DirectHeroic(heroic!) : self;
     WarnIfTemporaryLocation();
@@ -169,6 +180,8 @@ try
         DryRun = dryRun,
         RestartSteam = !noRestart,
         StoreNotes = !noNotes,
+        SteamOnlyCollection = !noSteamCollection,
+        Icons = !noIcons,
         Sources = sources,
         OneCopy = oneCopy,
         SteamApiKey = settings.SteamApiKey,
@@ -188,7 +201,7 @@ try
 catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidOperationException
                               or InvalidDataException or ArgumentException or UnauthorizedAccessException)
 {
-    Console.Error.WriteLine($"Error: {ex.Message}");
+    Ui.Error(ex.Message);
     if (command == "play") { Console.Error.WriteLine("\nPress Enter to close."); Console.ReadLine(); }
     return 1;
 }
@@ -201,6 +214,9 @@ static void WarnIfTemporaryLocation()
     string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     if (where.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase) ||
         where.StartsWith(downloads, StringComparison.OrdinalIgnoreCase))
-        Console.WriteLine($"Note: your Steam shortcuts will run this program from {where}. Move it somewhere permanent " +
-                          "(e.g. %LOCALAPPDATA%\\HeroicSteamSync) and sync again from there, or the shortcuts break if you delete it.");
+    {
+        Ui.Warn($"This program is in {where}.");
+        Ui.Info("Your Steam games will start it from there, so they stop working if you delete it. Move it to a");
+        Ui.Info("permanent folder (for example %LOCALAPPDATA%\\HeroicSteamSync) and run the sync again from there.");
+    }
 }

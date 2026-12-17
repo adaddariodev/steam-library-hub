@@ -460,7 +460,7 @@ TestAsync("End to end: writes shortcuts + collection, backs up, second run chang
     True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(afterFirst), "second run must not change shortcuts");
     var coll = File.ReadAllText(user.CollectionsPath);
     Eq(collAfterFirst, coll, "second run must not rewrite the collection");
-    Eq(1, System.Text.RegularExpressions.Regex.Matches(coll, "\\[\"user-collections.heroicsync-").Count, "one own collection, no duplicates");
+    Eq(2, System.Text.RegularExpressions.Regex.Matches(coll, "\\[\"user-collections.heroicsync-").Count, "Epic Games + Steam, no duplicates");
 });
 
 TestAsync("Dry run writes nothing", async () =>
@@ -535,7 +535,10 @@ TestAsync("Steam id lookup: GamesDB first, store search second, results remember
 
 Test("Steam notes: file name, new note, update, up to date, user's notes kept, unknown files untouched", () =>
 {
-    Eq("notes_shortcut_The_Lord_of_The_Rings__Return_to_Moria_", SteamNotes.FileName("The Lord of The Rings: Return to Moria™"));
+    // Steam's own rule (its GameNotesCloudStore): ASCII punctuation and spaces become "_", ™ and accents stay.
+    Eq("notes_shortcut_The_Lord_of_The_Rings__Return_to_Moria™", SteamNotes.FileName("The Lord of The Rings: Return to Moria™"));
+    Eq("notes_shortcut_Pok_mon_é_{x}~", SteamNotes.FileName(" Pok'mon é {x}~ "));
+    Eq("notes_shortcut_ABZU", SteamNotes.FileName("ABZU"));
     Eq(SteamNotes.Result.Write, SteamNotes.Apply(null, 2933130, 100, out var created));
     var note = JsonDocument.Parse(created!).RootElement.GetProperty("notes")[0];
     Eq("Steam Store", note.GetProperty("title").GetString());
@@ -595,6 +598,112 @@ TestAsync("Sync writes a Steam Store note for every game (page link or store sea
     Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
     Eq(stamp, File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_ABZU")), "second run: note not rewritten");
     Eq(stampSearch, File.GetLastWriteTimeUtc(Path.Combine(user.NotesDir, "notes_shortcut_Epic_Exclusive")), "second run: search note not rewritten");
+});
+
+Test("Steam notes: shortcut_name written as Steam does, and added to an older note", () =>
+{
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(null, 384190, 100, out var created, " ABZU "));
+    var root = JsonDocument.Parse(created!).RootElement;
+    Eq("ABZU", root.GetProperty("shortcut_name").GetString());
+    Eq("ABZU", root.GetProperty("notes")[0].GetProperty("shortcut_name").GetString());
+    Eq(SteamNotes.Result.UpToDate, SteamNotes.Apply(created, 384190, 200, out _, "ABZU"));
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(null, 384190, 100, out var old), "0.7.1 note, no shortcut_name");
+    Eq(SteamNotes.Result.Write, SteamNotes.Apply(old, 384190, 300, out var fixedNote, "ABZU"), "older note gets the name");
+    Eq("ABZU", JsonDocument.Parse(fixedNote!).RootElement.GetProperty("shortcut_name").GetString());
+    True(SteamNotes.OnlyOurNote(created!), "only our note");
+    True(!SteamNotes.OnlyOurNote("""{"notes":[{"id":"abc"},{"id":"heroicsync-steam-store"}]}"""), "user's note too");
+});
+
+TestAsync("Sync: a 0.7.1 notes file under the old name (™ dropped) is replaced by one under Steam's name", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
+    Directory.CreateDirectory(user.ConfigDir);
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(("moria", "Return to Moria™", false, false, null)));
+    var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
+    Directory.CreateDirectory(user.NotesDir);
+    SteamNotes.Apply(null, 5, 1, out var oldJson);
+    File.WriteAllText(Path.Combine(user.NotesDir, "notes_shortcut_Return_to_Moria_"), oldJson);
+    bool closed = false;
+    var opts = new SyncOptions { Artwork = false, HttpGet = (_, _) => Task.FromResult<string?>("{}"), StateDir = Path.Combine(root, "state"),
+        SteamRunning = () => !closed, RestartSteam = false, ScanLaunchers = (_, _) => new(), BackupRoot = Path.Combine(root, "b") };
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    var steam = new SteamInstall(Path.Combine(root, "Steam"));
+    Eq(2, await Sync.RunAsync(heroic, steam, user, opts), "notes to write while Steam is open: asks to close Steam");
+    closed = true;
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    var files = Directory.GetFiles(user.NotesDir).Select(Path.GetFileName).ToList();
+    Eq("notes_shortcut_Return_to_Moria™", string.Join(",", files), "old misnamed file removed");
+});
+
+Test("Collections: the \"Steam\" collection is dynamic, takes every shortcut out, and is refreshed", () =>
+{
+    var c = Collections.Parse(File.ReadAllText(Fixture("collections.json")), 1)!;
+    c.SetOwnDynamicCollection("Steam", new uint[] { 3000000001u, 3000000002u });
+    True(c.Changed, "created");
+    var v = JsonDocument.Parse(CollectionValue(c.ToJson(), "Steam")).RootElement;
+    Eq("3000000001,3000000002", string.Join(",", v.GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32())));
+    Eq(0, v.GetProperty("added").GetArrayLength());
+    Eq(9, v.GetProperty("filterSpec").GetProperty("filterGroups").GetArrayLength(), "dynamic, no filter");
+    var c2 = Collections.Parse(c.ToJson(), 2)!;
+    c2.SetOwnDynamicCollection("Steam", new uint[] { 3000000002u, 3000000001u });
+    True(!c2.Changed, "same shortcuts: unchanged");
+    c2.SetOwnDynamicCollection("Steam", new uint[] { 3000000001u, 3000000002u, 3000000003u });
+    True(c2.Changed, "a new shortcut is taken out too");
+});
+
+Test("Icons: Steam's GetApps answer gives icon hashes; only empty or tool-set icons are managed", () =>
+{
+    var hashes = SteamStore.IconHashes("""{"response":{"apps":[{"appid":384190,"name":"ABZU","icon":"0a1b2c3d"},{"appid":5,"icon":""},{"appid":6,"icon":"../x"}]}}""").ToList();
+    Eq("384190:0a1b2c3d", string.Join(",", hashes.Select(h => $"{h.AppId}:{h.Hash}")));
+    Eq(0, SteamStore.IconHashes("not json").Count());
+    var grid = Path.Combine(Path.GetTempPath(), "grid");
+    var e = ShortcutsFile.NewEntry("ABZU", "x.exe", "", "", icon: "", lastPlayTime: 0);
+    True(Sync.IsOurIcon(grid, e), "no icon");
+    ShortcutsFile.SetIcon(e, Path.Combine(grid, "123_icon.jpg"));
+    True(Sync.IsOurIcon(grid, e), "icon the tool set");
+    ShortcutsFile.SetIcon(e, @"C:\Games\ABZU\AbzuGame.exe");
+    True(!Sync.IsOurIcon(grid, e), "your own icon is kept");
+});
+
+Test("Setup check: ready launchers pass, a missing one is installed on yes, sign-in is offered, a no skips it", () =>
+{
+    var states = new Dictionary<GameSource, LauncherState>
+    {
+        [GameSource.Epic] = LauncherState.Missing, [GameSource.Ubisoft] = LauncherState.Ready, [GameSource.EA] = LauncherState.NoLibrary,
+    };
+    var installed = new List<string>(); var opened = new List<GameSource>();
+    bool Install(LauncherNeeds n) { installed.Add(n.WingetId); states[n.Source] = LauncherState.NoLibrary; return true; }
+    void Open(GameSource g) { opened.Add(g); if (g == GameSource.Epic) states[g] = LauncherState.Ready; }
+    var output = new StringWriter();
+    // Epic: yes install, yes open (then Enter); EA: no to opening.
+    var ready = Setup.Ensure(SyncOptions.AllSources, g => states[g], Install, Open, new StringReader("\ny\n\nn\n"), output);
+    Eq("HeroicGamesLauncher.HeroicGamesLauncher", string.Join(",", installed));
+    Eq("Epic", string.Join(",", opened));
+    True(ready.SetEquals(SyncOptions.AllSources), "Epic set up; Ubisoft ready; EA kept (its installed games are still found)");
+    True(output.ToString().Contains("[OK] Ubisoft Connect: ready"), output.ToString());
+    True(output.ToString().Contains("Close Heroic"), "sign-in steps shown");
+
+    states[GameSource.Epic] = LauncherState.Missing;
+    var skipped = Setup.Ensure(new HashSet<GameSource> { GameSource.Epic }, g => states[g], _ => throw new Exception("not asked"), _ => { },
+        new StringReader("n\n"), new StringWriter());
+    Eq(0, skipped.Count, "no to installing: Epic skipped this time");
+
+    var report = new StringWriter();
+    var noAsk = Setup.Ensure(SyncOptions.AllSources, g => g == GameSource.EA ? LauncherState.NoLibrary : LauncherState.Missing,
+        _ => throw new Exception("never installs without asking"), _ => throw new Exception("never opens without asking"), null, report);
+    Eq("EA", string.Join(",", noAsk), "without a console: only reports; EA's installed games still synced");
+    True(report.ToString().Contains("Heroic Games Launcher: not installed"), report.ToString());
+});
+
+Test("Setup check: the program of a registered link type", () =>
+{
+    Eq(@"C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EALaunchHelper.exe", Setup.ExeOf("\"C:\\Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EALaunchHelper.exe\" \"%1\""));
+    Eq(@"C:\Ubisoft\upc.exe", Setup.ExeOf(@"C:\Ubisoft\upc.exe %1"));
+    Eq(null, Setup.ExeOf("rundll32"));
 });
 
 Test("Collections: an extra collection from an older version is removed the way Steam records deletions", () =>
@@ -730,7 +839,7 @@ Test("Menu: numbers typed in the console", () =>
     var current = new HashSet<GameSource> { GameSource.Epic };
     var output = new StringWriter();
     Eq("Epic", S(Menu.AskSources(current, new StringReader("\n"), output)), "Enter keeps the last choice");
-    True(output.ToString().Contains("1. Agree to sync games from Ubisoft Connect") && output.ToString().Contains("4. Sync all") && output.ToString().Contains("[3]"), output.ToString());
+    True(output.ToString().Contains("1. Ubisoft Connect games") && output.ToString().Contains("4. All of them") && output.ToString().Contains("[3]"), output.ToString());
     Eq("EA", S(Menu.AskSources(current, new StringReader("9\n2\n"), new StringWriter())), "wrong answer: asked again");
     Eq("Epic", S(Menu.AskSources(current, new StringReader(""), new StringWriter())), "no input (closed console): last choice");
     True(Menu.AskOneCopy(false, new StringReader("1\n"), new StringWriter()), "1 = one copy");

@@ -10,6 +10,7 @@
 - [Playing and installing from Steam](#playing-and-installing-from-steam)
 - [Installed or not: how it appears in Steam](#installed-or-not-how-it-appears-in-steam)
 - [Steam Store notes](#steam-store-notes)
+- [Game icons](#game-icons)
 
 ---
 
@@ -22,29 +23,56 @@ Run the sync again when:
 - you installed or uninstalled games: the sync puts them in or takes them out of **Installed**;
 - you moved the exe.
 
-A typical run:
+Before syncing, the tool checks the launchers you picked: Heroic (for Epic games), Ubisoft Connect and the EA app.
+For each one that isn't installed it offers to install it with winget, Windows' own installer (or opens the
+download page when winget isn't there). For one that's installed but never signed in, it offers to open it and
+shows what to do there. Say no and that launcher is skipped for this sync only. When the sync isn't started by
+hand (`--no-menu`, a scheduled task), it only reports what's missing.
+
+A typical run (after the menu):
 
 ```text
-Syncing: Ubisoft Connect, EA app, Epic Games - every copy from every launcher
-Epic library (Heroic): 163 games (12 installed), 1 apps, 1 run by Ubisoft Connect / the EA app, 41 DLC ignored.
-Ubisoft Connect: 20 games (1 installed).
-EA app: 34 games (0 installed).
-Steam user: 12345678   shortcuts: C:\Program Files (x86)\Steam\userdata\12345678\config\shortcuts.vdf
-Shortcuts run: "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe" play ...
-Looking up the Steam versions of 165 games (remembered after the first time)...
-  - skip Assassin's Creed Valhalla: already in Steam as "Assassins Creed: Valhalla", a shortcut to its game folder
-  + add  SKULL AND BONES™  (not installed)  [Ubisoft Connect]
-  + add  Hades  (not installed)
-  x remove Discord (an app, not a game)
-Already in Steam: 162 (to update: 0). To add: 2. To remove: 1.
-Steam is open: asking it to close (steam -shutdown), it will be started again at the end...
-Wrote ...\shortcuts.vdf (backup in ...\HeroicSteamSync\backups\20261211-101500).
-Images: 4 written, 648 already up to date, 0 kept (changed by you in Steam), 0 failed.
-"Installed": 151 not-installed games kept out, 12 installed ones in.
-Collections updated.
-Steam Store notes: 1 written, 162 already up to date, 23 not found on Steam (link to the Steam Store search).
-Starting Steam again...
-Done.
+Checking your launchers
+-----------------------
+  [OK] Heroic Games Launcher: ready
+  [OK] Ubisoft Connect: ready
+  [!!] EA app: not installed. It's needed for your EA games.
+    Install EA app now? [Y/n]:
+
+Reading your game libraries
+---------------------------
+       Syncing: Ubisoft Connect, EA app, Epic Games - every copy from every launcher
+  [OK] Epic library (Heroic): 163 games (12 installed), 1 apps, 1 run by Ubisoft Connect / the EA app, 41 DLC ignored.
+  [OK] Ubisoft Connect: 20 games (1 installed).
+  [OK] EA app: 34 games (0 installed).
+
+Finding each game on the Steam Store
+------------------------------------
+       Looking up 217 games (only new ones take time; answers are remembered)...
+  [OK] 165 of 217 games are also sold on Steam.
+
+What changes in Steam
+---------------------
+  New games (2):
+    + SKULL AND BONES™  [Ubisoft Connect]  (not installed yet)
+    + Hades  (not installed yet)
+  Removed (1):
+    x Discord (an app, not a game)
+  Not added (1):
+    - Assassin's Creed Valhalla: already in Steam as "Assassins Creed: Valhalla", a shortcut to its game folder
+  [OK] 2 new, 0 updated, 1 removed, 162 already up to date.
+
+Updating Steam
+--------------
+  [OK] Images: 4 downloaded, 648 already up to date.
+  [OK] Icons: 2 set, 160 already set or without a Steam icon.
+       Closing Steam while its files are updated. It starts again by itself at the end...
+  [OK] Games saved to Steam.
+  [OK] Collections updated.
+  [OK] Steam Store links (in each game's Notes): 1 written, 162 already up to date; 23 games not found on Steam link to a Store search instead.
+       Starting Steam again...
+
+  [OK] All done. Your games are in Steam.
 ```
 
 **Every run is a full sync, like the first one.** For the games already in Steam it re-applies everything the
@@ -239,6 +267,7 @@ What the tool does instead:
 | **Epic Games** collection | All your Epic games |
 | **Ubisoft** and **EA** collections | Your Ubisoft Connect and EA app games. If you already have a normal collection with that name, they are added to it and nothing in it is removed; otherwise the tool creates it. A Ubisoft or EA game bought on Epic stays in **Epic Games** |
 | Your dynamic **Installed** collection (by default) | Only the synced games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Other games you excluded yourself stay excluded |
+| **Steam** collection | Only the games of your Steam account: a dynamic collection with every non-Steam shortcut (synced or made by you or another tool) taken out with Steam's "remove from this collection" list. Steam games you buy later appear by themselves; shortcuts added later are taken out on the next sync. Turn it off with `--no-steam-collection` |
 | Other collections of yours, with `--hide-uninstalled-in <name>` | The same, for that collection |
 | Steam's built-in installed filter (left panel, *Ready to play*) | Still all Epic games: Steam has no installed flag for non-Steam games |
 
@@ -280,9 +309,23 @@ Steam Store search: https://store.steampowered.com/search/?term=Epic%20Exclusive
   them up again. "Not on Steam" is checked again after 30 days; a lookup that failed because you were offline is
   tried again on the next sync.
 - **Where:** Steam keeps notes as one file per game in `Steam\userdata\<id>\2371090\remote\`
-  (2371090 is Steam's notes app). For a non-Steam game the file is `notes_shortcut_<name>`, with every character
-  other than A–Z, a–z, 0–9 in the name replaced by `_`. The format isn't documented by Valve; this follows the
-  open-source tools NSGTT (file naming) and SteamyNotes (note layout and links).
+  (2371090 is Steam's notes app). For a non-Steam game the file is `notes_shortcut_<name>`, with spaces and ASCII
+  punctuation in the name replaced by `_` (letters such as ™ or é are kept), and the shortcut's name is also stored
+  inside the file as `shortcut_name`. The format isn't documented by Valve; this follows Steam's own notes code
+  (`GameNotesCloudStore` in Steam's web scripts). Versions up to 0.7.1 dropped ™ and accented letters from the file
+  name, so Steam never found those notes; 0.8 deletes such files when they hold only the tool's note.
+- **Steam is closed while notes are written**, like for the other files: an open Steam keeps its own copy of the
+  notes and can write it back over the new ones.
 - **Your notes are safe:** the tool only adds or updates its own note (id `heroicsync-steam-store`). Notes you wrote
   in the same file are kept as they are, and a notes file it doesn't understand is left untouched.
 - Turn it off with `--no-store-notes`.
+
+---
+
+## Game icons
+
+Games found on Steam get the small icon Steam shows for them in the library list, so they look like Steam games
+there. The icon's address comes from Steam's public `ICommunityService/GetApps` (no key needed); the image is saved
+as `Steam\userdata\<id>\config\grid\<shortcut id>_icon.jpg` and set as the shortcut's icon. An icon you chose
+yourself in the shortcut's properties is kept. Games not sold on Steam keep Steam's default icon. Turn it off with
+`--no-icons` (or `--no-art`, which skips every image).

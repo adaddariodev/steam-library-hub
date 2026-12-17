@@ -44,6 +44,45 @@ public sealed partial class SteamStore : IDisposable
         return (b + "library_600x900.jpg", b + "header.jpg", b + "library_hero.jpg", b + "logo.png");
     }
 
+    /// <summary>
+    /// The small square icon Steam shows next to each game in the library list, by app id: the icon hash comes from
+    /// ICommunityService/GetApps (public, no key), asked 50 games at a time. Games Steam doesn't answer for are left out.
+    /// </summary>
+    public async Task<Dictionary<uint, string[]>> IconUrlsAsync(IEnumerable<uint> appIds, CancellationToken ct)
+    {
+        var result = new Dictionary<uint, string[]>();
+        foreach (var chunk in appIds.Distinct().Order().Chunk(50))
+        {
+            var url = "https://api.steampowered.com/ICommunityService/GetApps/v1/?" +
+                      string.Join("&", chunk.Select((id, i) => $"appids%5B{i}%5D={id}"));
+            var json = await _get(url, ct);
+            if (json is null) continue;
+            foreach (var (id, hash) in IconHashes(json))
+                result[id] = new[]
+                {
+                    $"https://shared.fastly.steamstatic.com/community_assets/images/apps/{id}/{hash}.jpg",
+                    $"https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{id}/{hash}.jpg",
+                };
+        }
+        return result;
+    }
+
+    /// <summary>GetApps answer → (app id, icon hash) for every app that has an icon.</summary>
+    internal static IEnumerable<(uint AppId, string Hash)> IconHashes(string json)
+    {
+        var list = new List<(uint, string)>();
+        try
+        {
+            if (JsonNode.Parse(json)?["response"]?["apps"] is not JsonArray apps) return list;
+            foreach (var a in apps)
+                if (a?["appid"] is JsonValue v && v.TryGetValue<uint>(out var id) && (string?)a["icon"] is { Length: > 0 } hash &&
+                    hash.All(char.IsAsciiHexDigit))
+                    list.Add((id, hash));
+        }
+        catch (JsonException) { }
+        return list;
+    }
+
     /// <summary>The same HTTP GET the store lookups use (null = no answer), for other Steam requests.</summary>
     public Task<string?> Get(string url, CancellationToken ct) => _get(url, ct);
 
@@ -163,8 +202,9 @@ public sealed partial class SteamStore : IDisposable
 
 /// <summary>
 /// Steam Notes for non-Steam games: one JSON file per shortcut in userdata\&lt;id&gt;\2371090\remote\, named
-/// "notes_shortcut_" + the shortcut name with every character other than A-Z, a-z, 0-9 replaced by "_"
-/// (the naming NSGTT uses). Layout {"notes":[{id, ordinal, time_created, time_modified, title, content}]};
+/// "notes_shortcut_" + the shortcut name with ASCII punctuation and spaces replaced by "_" (see <see cref="FileName"/>).
+/// Layout, as Steam's GameNotesCloudStore writes it:
+/// {"notes":[{id, shortcut_name, ordinal, time_created, time_modified, title, content}], "shortcut_name": name};
 /// content uses Steam's BBCode ([p], [url="..."]). Games found on Steam link to their store page, the others to
 /// a Steam Store search for their title. The tool only adds or updates its own note
 /// (id "heroicsync-steam-store"); your notes in the same file are kept as they are.
@@ -174,7 +214,25 @@ public static partial class SteamNotes
     public const string NotesAppFolder = "2371090";
     public const string OurNoteId = "heroicsync-steam-store";
 
-    public static string FileName(string shortcutName) => "notes_shortcut_" + NonAlnum().Replace(shortcutName.Trim(), "_");
+    /// <summary>
+    /// Steam's own rule (GameNotesCloudStore in Steam's web code): the trimmed name, with every ASCII punctuation
+    /// character and space except _ { | } ~ replaced by "_". Letters such as ™ or é are kept.
+    /// </summary>
+    public static string FileName(string shortcutName) => "notes_shortcut_" + SteamPunctuation().Replace(shortcutName.Trim(), "_");
+
+    /// <summary>The name versions up to 0.7.1 used (every character but A-Z, a-z, 0-9 replaced), to clean up after them.</summary>
+    public static string OldFileName(string shortcutName) => "notes_shortcut_" + NonAlnum().Replace(shortcutName.Trim(), "_");
+
+    /// <summary>True when a notes file holds only the tool's own note, so it can be deleted.</summary>
+    public static bool OnlyOurNote(string json)
+    {
+        try
+        {
+            return JsonNode.Parse(json)?["notes"] is JsonArray notes && notes.Count > 0 &&
+                   notes.All(n => (string?)n?["id"] == OurNoteId);
+        }
+        catch (JsonException) { return false; }
+    }
 
     public static string Content(uint appId) =>
         $"[p]Steam Store: [url=\"{SteamStore.StoreUrl(appId)}\"]{SteamStore.StoreUrl(appId)}[/url][/p]";
@@ -189,13 +247,17 @@ public static partial class SteamNotes
     /// Adds or updates our note in a notes file's content. <paramref name="json"/> is the new content when the
     /// result is <see cref="Result.Write"/>. An existing file we don't understand is never touched.
     /// </summary>
-    public static Result Apply(string? existingJson, uint appId, long now, out string? json) =>
-        Apply(existingJson, Content(appId), now, out json);
+    public static Result Apply(string? existingJson, uint appId, long now, out string? json, string? shortcutName = null) =>
+        Apply(existingJson, Content(appId), now, out json, shortcutName);
 
-    /// <summary>Adds or updates our note with the given content (<see cref="Content"/> or <see cref="SearchContent"/>).</summary>
-    public static Result Apply(string? existingJson, string content, long now, out string? json)
+    /// <summary>
+    /// Adds or updates our note with the given content (<see cref="Content"/> or <see cref="SearchContent"/>).
+    /// <paramref name="shortcutName"/> is written as "shortcut_name" on the file and on our note, as Steam does.
+    /// </summary>
+    public static Result Apply(string? existingJson, string content, long now, out string? json, string? shortcutName = null)
     {
         json = null;
+        shortcutName = shortcutName?.Trim();
         JsonObject root;
         if (string.IsNullOrWhiteSpace(existingJson)) root = new JsonObject { ["notes"] = new JsonArray() };
         else
@@ -207,28 +269,30 @@ public static partial class SteamNotes
         var notes = (JsonArray)root["notes"]!;
 
         var ours = notes.OfType<JsonObject>().FirstOrDefault(n => (string?)n["id"] == OurNoteId);
+        bool nameRight = shortcutName is null ||
+                         ((string?)root["shortcut_name"] == shortcutName && (ours is null || (string?)ours["shortcut_name"] == shortcutName));
         if (ours is not null)
         {
-            if ((string?)ours["content"] == content) return Result.UpToDate;
+            if ((string?)ours["content"] == content && nameRight) return Result.UpToDate;
             ours["title"] = "Steam Store";
             ours["content"] = content;
             ours["time_modified"] = now;
+            if (shortcutName is not null) ours["shortcut_name"] = shortcutName;
         }
         else
         {
-            notes.Add((JsonNode)new JsonObject
-            {
-                ["id"] = OurNoteId,
-                ["ordinal"] = notes.Count,
-                ["time_created"] = now,
-                ["time_modified"] = now,
-                ["title"] = "Steam Store",
-                ["content"] = content,
-            });
+            var note = new JsonObject { ["id"] = OurNoteId };
+            if (shortcutName is not null) note["shortcut_name"] = shortcutName;
+            note["ordinal"] = notes.Count; // after the user's own notes
+            notes.Add((JsonNode)note);
+            note["time_created"] = now;
+            note["time_modified"] = now;
+            note["title"] = "Steam Store";
+            note["content"] = content;
         }
-        json = root.ToJsonString(new JsonSerializerOptions
+        if (shortcutName is not null) root["shortcut_name"] = shortcutName;
+        json = root.ToJsonString(new JsonSerializerOptions // compact, like Steam's own JSON.stringify
         {
-            WriteIndented = true,
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         });
         return Result.Write;
@@ -236,4 +300,7 @@ public static partial class SteamNotes
 
     [GeneratedRegex("[^a-zA-Z0-9]")]
     private static partial Regex NonAlnum();
+
+    [GeneratedRegex("[!-/:-@ \\[\\\\\\]^`]")]
+    private static partial Regex SteamPunctuation();
 }

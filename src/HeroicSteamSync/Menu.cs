@@ -63,34 +63,35 @@ public static class Menu
 {
     public static HashSet<GameSource> AskSources(HashSet<GameSource> current, TextReader input, TextWriter output)
     {
-        output.WriteLine();
-        output.WriteLine("How do you want to sync your games?");
-        output.WriteLine("  1. Agree to sync games from Ubisoft Connect");
-        output.WriteLine("  2. Agree to sync games from EA App");
-        output.WriteLine("  3. Agree to sync games from Epic Games Launcher");
-        output.WriteLine("  4. Sync all");
+        Ui.Section(output, "Which games do you want in Steam?");
+        output.WriteLine("  1. Ubisoft Connect games");
+        output.WriteLine("  2. EA app games");
+        output.WriteLine("  3. Epic Games games (through Heroic)");
+        output.WriteLine("  4. All of them");
         string def = Numbers(current);
+        output.WriteLine();
+        output.WriteLine($"  Type one or more numbers (for example 1 3) and press Enter.");
         while (true)
         {
-            output.Write($"Type the number(s) of your choice, e.g. 1 3, then press Enter [{def}]: ");
+            output.Write($"  Just Enter keeps your last choice [{def}]: ");
             var line = input.ReadLine();
             if (line is null) { output.WriteLine(); return current; }
             if (string.IsNullOrWhiteSpace(line)) return current;
             if (ParseSources(line) is { } chosen) return chosen;
-            output.WriteLine("Please type 1, 2, 3 or 4 (several are fine, e.g. 1 3).");
+            output.WriteLine("  Please type 1, 2, 3 or 4 (several are fine, for example 1 3).");
         }
     }
 
     public static bool AskOneCopy(bool current, TextReader input, TextWriter output)
     {
-        output.WriteLine();
-        output.WriteLine("Games you already have on Steam, or in more than one launcher:");
-        output.WriteLine("  1. Sync only games I don't have on Steam (one copy of each game)");
-        output.WriteLine("  2. Sync multiple copies from different launchers");
+        Ui.Section(output, "Games you own more than once");
+        output.WriteLine("  1. Skip games I already have on Steam, and add each game only once");
+        output.WriteLine("  2. Add every copy, from every launcher");
         string def = current ? "1" : "2";
+        output.WriteLine();
         while (true)
         {
-            output.Write($"Type 1 or 2, then press Enter [{def}]: ");
+            output.Write($"  Type 1 or 2 and press Enter. Just Enter keeps your last choice [{def}]: ");
             var line = input.ReadLine();
             if (line is null) { output.WriteLine(); return current; }
             switch (line.Trim())
@@ -99,17 +100,19 @@ public static class Menu
                 case "1": return true;
                 case "2": return false;
             }
-            output.WriteLine("Please type 1 or 2.");
+            output.WriteLine("  Please type 1 or 2.");
         }
     }
 
     /// <summary>Asked once when "one copy" is picked without a key; Enter skips (and isn't asked again).</summary>
     public static string? AskSteamApiKey(TextReader input, TextWriter output)
     {
+        Ui.Section(output, "Optional: your whole Steam library");
+        output.WriteLine("  Right now the tool only knows the Steam games installed or played on this PC, so it may add");
+        output.WriteLine("  a game you already own on Steam. A free Steam Web API key fixes that:");
+        output.WriteLine("  get one at https://steamcommunity.com/dev/apikey (any domain name works).");
         output.WriteLine();
-        output.WriteLine("Without a Steam Web API key the tool only knows the Steam games installed or played on this PC.");
-        output.WriteLine("For your whole Steam library, get a free key at https://steamcommunity.com/dev/apikey (any domain name works)");
-        output.Write("and paste it here, or press Enter to skip: ");
+        output.Write("  Paste your key and press Enter, or just press Enter to skip: ");
         var line = input.ReadLine()?.Trim();
         return string.IsNullOrEmpty(line) ? null : line;
     }
