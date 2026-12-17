@@ -84,7 +84,7 @@ jobs:
           # the menu's answers given as options
           ./publish/HeroicSteamSync.exe --sources all --all-copies --no-pause --no-art --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic" | Tee-Object -Variable second
           if ($LASTEXITCODE -ne 0) { throw "second sync exited with $LASTEXITCODE" }
-          if (-not ($second -match 'to update: 0\)\. To add: 0\.')) { throw "second run still found changes" }
+          if (-not ($second -match '0 new, 0 updated, 0 removed')) { throw "second run still found changes" }
 
       - name: Create release
         if: steps.version.outputs.release == 'true'
