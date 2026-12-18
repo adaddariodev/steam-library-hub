@@ -225,24 +225,12 @@ public static partial class Launcher
         var (download, disk) = Sizes(heroic, appName);
         if (disk > 0) Console.WriteLine($"Download: {Gib(download)}   Size on disk: {Gib(disk)}");
 
-        string defaultBase = heroic.DefaultInstallPath();
-        string basePath;
-        while (true)
+        string? basePath = ChooseInstallFolder(title, heroic.DefaultInstallPath(), disk, FolderPicker.Pick,
+            Console.In, Console.Out, FreeSpace);
+        if (basePath is null)
         {
-            Console.Write($"Install into folder [{defaultBase}]: ");
-            var answer = Console.ReadLine();
-            if (answer is null) return 1; // console closed
-            basePath = string.IsNullOrWhiteSpace(answer) ? defaultBase : answer.Trim().Trim('"');
-            if (!Path.IsPathFullyQualified(basePath)) { Console.WriteLine("Please type a full path, e.g. D:\\Games"); continue; }
-            try { Directory.CreateDirectory(basePath); }
-            catch (Exception ex) { Console.WriteLine($"Can't use that folder: {ex.Message}"); continue; }
-            long free = FreeSpace(basePath);
-            if (disk > 0 && free >= 0 && free < disk)
-            {
-                Console.WriteLine($"Not enough space there: {Gib(free)} free, {Gib(disk)} needed.");
-                continue;
-            }
-            break;
+            Console.WriteLine("Installation cancelled. Press Play in Steam again whenever you want to install it.");
+            return 1;
         }
 
         Console.WriteLine($"\nDownloading {title} into {basePath}. Press Ctrl+C to stop; pressing Play again resumes.\n");
@@ -259,6 +247,49 @@ public static partial class Launcher
         RunPrerequisite(heroic, appName);
         Console.WriteLine("Steam's \"Installed\" collection updates the next time you run the sync.");
         return 0;
+    }
+
+    /// <summary>
+    /// Asks where to install: first in the Windows folder window (Heroic's folder is already selected), then, if
+    /// you close it, in the console. Returns null when you cancel. The game gets its own folder inside the one chosen.
+    /// </summary>
+    internal static string? ChooseInstallFolder(string title, string defaultBase, long disk,
+        Func<string, string, string?> pick, TextReader input, TextWriter output, Func<string, long> freeSpace)
+    {
+        output.WriteLine("Where do you want to install it? The game gets its own folder inside the one you choose.");
+        bool browse = true;
+        while (true)
+        {
+            string? chosen = null;
+            if (browse)
+            {
+                output.WriteLine("A folder window is open (if you don't see it, look behind this window or in the taskbar).");
+                chosen = pick($"Choose where to install {title}. Heroic's folder is selected; pick another one or press OK.", defaultBase);
+                browse = false;
+                if (chosen is null) output.WriteLine("No folder chosen in the window.");
+            }
+            if (chosen is null)
+            {
+                output.Write($"Press Enter to install into {defaultBase}, B to open the folder window again, type a folder, or Q to cancel: ");
+                var answer = input.ReadLine();
+                if (answer is null) return null; // console closed
+                answer = answer.Trim().Trim('"');
+                if (answer.Equals("q", StringComparison.OrdinalIgnoreCase)) return null;
+                if (answer.Equals("b", StringComparison.OrdinalIgnoreCase)) { browse = true; continue; }
+                chosen = answer.Length == 0 ? defaultBase : answer;
+            }
+            if (!Path.IsPathFullyQualified(chosen)) { output.WriteLine("Please give a full path, e.g. D:\\Games"); continue; }
+            try { Directory.CreateDirectory(chosen); }
+            catch (Exception ex) { output.WriteLine($"Can't use that folder: {ex.Message}"); continue; }
+            long free = freeSpace(chosen);
+            if (disk > 0 && free >= 0 && free < disk)
+            {
+                output.WriteLine($"Not enough space in {chosen}: {Gib(free)} free, {Gib(disk)} needed.");
+                continue;
+            }
+            output.WriteLine($"Install folder: {chosen}");
+            return chosen;
+        }
     }
 
     private sealed record InstallResult(bool Ok, string Reason);

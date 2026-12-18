@@ -108,8 +108,8 @@ These come from Steam itself, so no tool can change them:
 2. Open Heroic, go to **Log in → Epic Games**, and sign in.
 3. Wait until your Epic library appears in Heroic. This writes the library list the tool reads
    (`%APPDATA%\heroic\store_cache\legendary_library.json`).
-4. Optional: in Heroic's **Settings → General**, set **Default installation path**. The tool offers this folder
-   when you install a game from Steam (Heroic's own default is `%USERPROFILE%\Games\Heroic`).
+4. Optional: in Heroic's **Settings → General**, set **Default installation path**. The folder window that opens
+   when you install a game from Steam starts there (Heroic's own default is `%USERPROFILE%\Games\Heroic`).
 5. **Close Heroic** (also from the system tray). See [why](docs/user-guide.md#playing-and-installing-from-steam).
 
 You don't need to install games from Heroic: the tool can do that from Steam. You don't need the Epic Games
