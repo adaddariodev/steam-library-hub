@@ -695,6 +695,37 @@ Test("Epic install: the folder window picks the install folder; closing it falls
     Directory.Delete(root, true);
 });
 
+Test("Installed collection: a game installed from Steam goes into \"Installed\" right away", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "hss-installed-" + Guid.NewGuid().ToString("N"));
+    var user = new SteamUser("123", Path.Combine(root, "userdata", "123"));
+    Directory.CreateDirectory(Path.GetDirectoryName(user.CollectionsPath)!);
+    var sc = ShortcutsFile.CreateEmpty();
+    sc.Add(ShortcutsFile.NewEntry("Hades", "C:\\x\\HeroicSteamSync.exe", "", "play \"heroic://launch?appName=hades&runner=legendary\"", icon: "", lastPlayTime: 0));
+    File.WriteAllBytes(user.ShortcutsPath, sc.Serialize());
+    uint id = ShortcutsFile.ShortIdOf(sc.Entries[0]);
+    // a dynamic "Installed" collection that kept the game out while it wasn't installed
+    var json = File.ReadAllText(Fixture("collections.json")).Replace("[320,3877729014,340,360,4056832670,2871589339]", $"[320,{id}]");
+    File.WriteAllText(user.CollectionsPath, json);
+    var steam = new SteamInstall(root);
+
+    Eq(id, InstalledCollection.ShortcutsOf(steam, "epic:hades").Single().ShortcutId);
+    Eq(null, InstalledCollection.Updated(json, new[] { 999u }, installed: true, 1), "a game not kept out: nothing to do");
+
+    // Steam closed: written without asking, and no restart
+    var outp = new StringWriter();
+    True(!InstalledCollection.UpdateAfterInstall("Hades", "epic:hades", new StringReader(""), outp, () => false, steam), "no restart");
+    Eq(null, InstalledCollection.Updated(File.ReadAllText(user.CollectionsPath), new[] { id }, true, 3), "game now let in");
+    True(File.ReadAllText(user.CollectionsPath).Contains("\\\"removed\\\":[320]"), "other games stay out");
+    True(outp.ToString().Contains("is now in your \"Installed\" collection"), "message");
+
+    // Steam open and you say no: nothing changes
+    File.WriteAllText(user.CollectionsPath, json);
+    True(!InstalledCollection.UpdateAfterInstall("Hades", "epic:hades", new StringReader("n\n"), outp, () => true, steam), "declined");
+    Eq(json, File.ReadAllText(user.CollectionsPath), "file untouched");
+    Directory.Delete(root, true);
+});
+
 Test("Icons: Steam's GetApps answer gives icon hashes; only empty or tool-set icons are managed", () =>
 {
     var hashes = SteamStore.IconHashes("""{"response":{"apps":[{"appid":384190,"name":"ABZU","icon":"0a1b2c3d"},{"appid":5,"icon":""},{"appid":6,"icon":"../x"}]}}""").ToList();

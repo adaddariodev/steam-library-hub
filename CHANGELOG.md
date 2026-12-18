@@ -7,6 +7,14 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-18
+
+### Added
+- **Games installed from Steam join "Installed" right away.** After an Epic game is installed from Play in Steam,
+  the console offers to put it in your dynamic "Installed" collection now: Steam closes and starts again (about
+  20 seconds), then you press Play. Steam keeps collections in memory while it's open, so this needs the restart.
+  Installs and uninstalls done in Heroic, the EA app or Ubisoft Connect still move at the next sync.
+
 ## [0.8.2] - 2026-12-18
 
 ### Fixed
