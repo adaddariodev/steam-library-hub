@@ -647,12 +647,52 @@ Test("Collections: the \"Steam\" collection is dynamic, takes every shortcut out
     var v = JsonDocument.Parse(CollectionValue(c.ToJson(), "Steam")).RootElement;
     Eq("3000000001,3000000002", string.Join(",", v.GetProperty("removed").EnumerateArray().Select(x => x.GetUInt32())));
     Eq(0, v.GetProperty("added").GetArrayLength());
-    Eq(9, v.GetProperty("filterSpec").GetProperty("filterGroups").GetArrayLength(), "dynamic, no filter");
+    var groups = v.GetProperty("filterSpec").GetProperty("filterGroups");
+    Eq(9, groups.GetArrayLength(), "dynamic");
+    Eq("1", string.Join(",", groups[0].GetProperty("rgOptions").EnumerateArray().Select(x => x.GetUInt32())),
+        "filter asks for games: Steam lists nothing in a dynamic collection with an empty filter");
+    for (int g = 1; g < 9; g++) Eq(0, groups[g].GetProperty("rgOptions").GetArrayLength(), $"group {g} empty");
     var c2 = Collections.Parse(c.ToJson(), 2)!;
     c2.SetOwnDynamicCollection("Steam", new uint[] { 3000000002u, 3000000001u });
     True(!c2.Changed, "same shortcuts: unchanged");
     c2.SetOwnDynamicCollection("Steam", new uint[] { 3000000001u, 3000000002u, 3000000003u });
     True(c2.Changed, "a new shortcut is taken out too");
+
+    // 0.8.0 wrote an empty filter, which shows an empty collection: the next sync repairs it
+    var broken = c.ToJson().Replace("\\\"rgOptions\\\":[1]", "\\\"rgOptions\\\":[]");
+    True(broken != c.ToJson(), "test set-up: filter emptied");
+    var c3 = Collections.Parse(broken, 3)!;
+    c3.SetOwnDynamicCollection("Steam", new uint[] { 3000000001u, 3000000002u });
+    True(c3.Changed, "empty filter from 0.8.0 is rewritten");
+});
+
+Test("Epic install: the folder window picks the install folder; closing it falls back to the console", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "hss-installdir-" + Guid.NewGuid().ToString("N"));
+    string def = Path.Combine(root, "Heroic"), other = Path.Combine(root, "Other");
+    string? seenInitial = null;
+    var outp = new StringWriter();
+    // picked in the window
+    Eq(other, Launcher.ChooseInstallFolder("ABZU", def, 0, (t, init) => { seenInitial = init; return other; },
+        new StringReader(""), outp, _ => -1));
+    Eq(def, seenInitial, "the window opens on Heroic's folder");
+    True(Directory.Exists(other), "folder created");
+    // window closed, Enter: Heroic's folder
+    Eq(def, Launcher.ChooseInstallFolder("ABZU", def, 0, (_, _) => null, new StringReader("\n"), outp, _ => -1));
+    // window closed, B opens it again, then a folder is picked
+    int opened = 0;
+    Eq(other, Launcher.ChooseInstallFolder("ABZU", def, 0, (_, _) => ++opened == 1 ? null : other,
+        new StringReader("b\n"), outp, _ => -1));
+    Eq(2, opened, "window opened twice");
+    // typed path, quoted
+    Eq(other, Launcher.ChooseInstallFolder("ABZU", def, 0, (_, _) => null, new StringReader($"\"{other}\"\n"), outp, _ => -1));
+    // Q cancels; a relative path is refused
+    Eq(null, Launcher.ChooseInstallFolder("ABZU", def, 0, (_, _) => null, new StringReader("Games\nq\n"), outp, _ => -1));
+    // not enough space where you picked: asked again
+    Eq(def, Launcher.ChooseInstallFolder("ABZU", def, 100, (_, _) => other, new StringReader("\n"), outp,
+        p => p == other ? 10 : 1000));
+    True(outp.ToString().Contains("Not enough space"), "space message");
+    Directory.Delete(root, true);
 });
 
 Test("Icons: Steam's GetApps answer gives icon hashes; only empty or tool-set icons are managed", () =>
