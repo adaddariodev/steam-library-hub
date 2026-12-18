@@ -7,14 +7,9 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
-## [0.8.1] - 2026-12-18
+## [0.8.2] - 2026-12-18
 
 ### Fixed
-- **EA app games start again.** Since 0.7 the Steam shortcuts passed the game's offer id to the EA app, which reads
-  that link as content ids: it didn't find the game and showed its "Removed games" list instead of starting it.
-  Shortcuts now use the game's content ids. Shortcuts made by 0.7 and 0.8 are fixed when you press Play, and
-  rewritten on the next sync. Pressing Play on an EA game that isn't installed now goes straight to its download
-  in the EA app (with 0.8.0 the EA app opened but didn't find the game).
 - **The "Steam" collection is no longer empty.** Steam lists nothing in a dynamic collection whose filter is empty,
   so the collection now filters on the type "Games" (and still takes every shortcut out). The next sync repairs
   the collection made by 0.8.0.
@@ -23,6 +18,15 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 - **Choose where an Epic game is installed in a folder window.** Pressing Play on an Epic game that isn't installed
   opens the Windows folder window, with Heroic's folder selected. If you close it, the console asks as before, and
   you can cancel with Q.
+
+## [0.8.1] - 2026-12-18
+
+### Fixed
+- **EA app games start again.** Since 0.7 the Steam shortcuts passed the game's offer id to the EA app, which reads
+  that link as content ids: it didn't find the game and showed its "Removed games" list instead of starting it.
+  Shortcuts now use the game's content ids. Shortcuts made by 0.7 and 0.8 are fixed when you press Play, and
+  rewritten on the next sync. Pressing Play on an EA game that isn't installed now goes straight to its download
+  in the EA app (with 0.8.0 the EA app opened but didn't find the game).
 
 ## [0.8.0] - 2026-12-17
 
