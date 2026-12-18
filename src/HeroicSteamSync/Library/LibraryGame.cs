@@ -29,8 +29,15 @@ public sealed record LibraryGame(
     /// (content ids for an installed EA game that isn't in your known EA library).</summary>
     public string Id => FromEpic ? $"epic:{Key}" : $"{SourceKey(Source)}:{Key}";
 
-    /// <summary>The <see cref="Id"/> version 0.6 gave this game's shortcut, so the sync updates it instead of adding a second one.</summary>
-    public string? FormerId => FormerKey is null ? null : $"{SourceKey(Source)}:{FormerKey}";
+    /// <summary>Separates several former keys in <see cref="FormerKey"/>.</summary>
+    public const string FormerKeySeparator = "|";
+
+    /// <summary>The <see cref="Id"/>s earlier versions gave this game's shortcut, so the sync updates it instead of adding a second one.</summary>
+    public IEnumerable<string> FormerIds => FormerKey is null ? Array.Empty<string>()
+        : FormerKey.Split(FormerKeySeparator, StringSplitOptions.RemoveEmptyEntries).Select(k => $"{SourceKey(Source)}:{k}");
+
+    /// <summary>The first of <see cref="FormerIds"/>, or null.</summary>
+    public string? FormerId => FormerIds.FirstOrDefault();
 
     /// <summary>Where the game was bought, for messages and name clashes.</summary>
     public string StoreLabel => FromEpic ? "Epic Games" : LauncherLabel(Source);

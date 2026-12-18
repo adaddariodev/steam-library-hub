@@ -7,6 +7,14 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-18
+
+### Fixed
+- **EA app games start again.** Since 0.7 the Steam shortcuts passed the game's offer id to the EA app, which reads
+  that link as content ids: it didn't find the game and showed its "Removed games" list instead of starting it.
+  Shortcuts now use the game's content ids. Shortcuts made by 0.7 and 0.8 are fixed when you press Play, and
+  rewritten on the next sync.
+
 ## [0.8.0] - 2026-12-17
 
 ### Added

@@ -60,7 +60,14 @@ public static partial class Launcher
             if (dir is null) url = Library.LibraryGame.UbisoftInstallUrl(id); // not installed: ask Ubisoft Connect to install it
         }
         else if (origin.Success)
-            dir = Library.EaLibrary.InstallDirOf(Uri.UnescapeDataString(origin.Groups[1].Value), new Library.EaOwned(SyncOptions.DefaultStateDir()));
+        {
+            var ea = new Library.EaOwned(SyncOptions.DefaultStateDir());
+            var ids = Uri.UnescapeDataString(origin.Groups[1].Value);
+            dir = Library.EaLibrary.InstallDirOf(ids, ea);
+            // Shortcuts made by 0.7-0.8 hold an offer id, which the EA app can't start: use the game's content ids.
+            if (Library.EaLibrary.ContentIdsForLink(ids, ea) is { } contentIds && contentIds != ids)
+                url = Library.LibraryGame.EaUrl(contentIds);
+        }
         else if (!url.StartsWith("link2ea://", StringComparison.Ordinal))
             throw new ArgumentException($"Not a Ubisoft Connect or EA app link: {url}");
 
