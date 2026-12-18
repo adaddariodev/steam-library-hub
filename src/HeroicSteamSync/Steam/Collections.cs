@@ -69,6 +69,9 @@ public sealed class Collections
     /// <paramref name="removed"/>, Steam's own "remove from this collection" list. Steam keeps it up to date by itself
     /// for Steam games bought later; the removed list is refreshed on every sync.
     /// </summary>
+    /// <summary>Steam's app type for games, as its library filter stores it.</summary>
+    const uint AppTypeGames = 1;
+
     public void SetOwnDynamicCollection(string name, IEnumerable<uint> removed)
     {
         string id = KeyFor(name);
@@ -76,14 +79,21 @@ public sealed class Collections
         var ids = removed.Distinct().OrderBy(x => x).ToList();
 
         int index = IndexOfKey(fullKey);
-        if (index >= 0 && ReadValue(index) is { } current && current["filterSpec"] is JsonObject
+        if (index >= 0 && ReadValue(index) is { } current && current["filterSpec"] is JsonObject spec
+            && Ids(spec["filterGroups"]?[0]?["rgOptions"]).SetEquals(new uint[] { AppTypeGames })
             && Ids(current["removed"]).SetEquals(ids) && Ids(current["added"]).Count == 0
             && (string?)current["name"] == name && _all[index]![1]!["version"] is not null)
             return; // already right
 
+        // Steam skips a dynamic collection whose filter is empty: it lists nothing, not everything. So the first
+        // group (the app type) asks for games, the way Steam's own "Games" filter does; the other eight stay empty.
         var groups = new JsonArray();
         for (int g = 0; g < 9; g++) // the nine filter groups Steam writes; the first one accepts a union
-            groups.Add((JsonNode)new JsonObject { ["rgOptions"] = new JsonArray(), ["bAcceptUnion"] = g == 0 });
+            groups.Add((JsonNode)new JsonObject
+            {
+                ["rgOptions"] = g == 0 ? new JsonArray(JsonValue.Create(AppTypeGames)) : new JsonArray(),
+                ["bAcceptUnion"] = g == 0,
+            });
         var value = new JsonObject
         {
             ["id"] = id,

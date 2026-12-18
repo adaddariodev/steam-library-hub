@@ -224,7 +224,9 @@ A console window opens:
 Hades is not installed yet.
 
 Download: 9.87 GB   Size on disk: 15.21 GB
-Install into folder [D:\Games\Heroic]: 
+Where do you want to install it? The game gets its own folder inside the one you choose.
+A folder window is open (if you don't see it, look behind this window or in the taskbar).
+Install folder: D:\Games\Heroic
 
 Downloading Hades into D:\Games\Heroic. Press Ctrl+C to stop; pressing Play again resumes.
 
@@ -239,8 +241,10 @@ Steam's "Installed" collection updates the next time you run the sync.
 Press Enter to play now, or close this window to play later from Steam.
 ```
 
-- **Folder:** press Enter for the suggested one (Heroic's default install path) or type a full path. The game goes
-  into its own subfolder. The tool checks there is enough free space first.
+- **Folder:** a Windows folder window opens with Heroic's default install path selected. Press OK to use it, or
+  pick (or create) another folder. If you close the window, the console asks instead: Enter for Heroic's folder,
+  **B** to open the window again, a full path, or **Q** to cancel. The game goes into its own subfolder. The tool
+  checks there is enough free space first.
 - **Download:** done by the `legendary.exe` that ships with Heroic, with Heroic's own settings folder, so Heroic
   sees the game as installed too. It uses the same options Heroic uses: Windows build, no DLC, no
   optional-component prompt.
@@ -267,7 +271,7 @@ What the tool does instead:
 | **Epic Games** collection | All your Epic games |
 | **Ubisoft** and **EA** collections | Your Ubisoft Connect and EA app games. If you already have a normal collection with that name, they are added to it and nothing in it is removed; otherwise the tool creates it. A Ubisoft or EA game bought on Epic stays in **Epic Games** |
 | Your dynamic **Installed** collection (by default) | Only the synced games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Other games you excluded yourself stay excluded |
-| **Steam** collection | Only the games of your Steam account: a dynamic collection with every non-Steam shortcut (synced or made by you or another tool) taken out with Steam's "remove from this collection" list. Steam games you buy later appear by themselves; shortcuts added later are taken out on the next sync. Turn it off with `--no-steam-collection` |
+| **Steam** collection | Only the games of your Steam account: a dynamic collection (filter: type Games) with every non-Steam shortcut (synced or made by you or another tool) taken out with Steam's "remove from this collection" list. Steam games you buy later appear by themselves; shortcuts added later are taken out on the next sync. Turn it off with `--no-steam-collection` |
 | Other collections of yours, with `--hide-uninstalled-in <name>` | The same, for that collection |
 | Steam's built-in installed filter (left panel, *Ready to play*) | Still all Epic games: Steam has no installed flag for non-Steam games |
 
