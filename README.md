@@ -50,13 +50,17 @@ change; it adds what's new and keeps everything up to date.
 | **Epic Games** | All your Epic games |
 | **Ubisoft** / **EA** | Your Ubisoft Connect / EA app games. If you already have a collection with that name, they are added to it |
 | **Steam** | Only the games of your Steam account, with every non-Steam game taken out. New Steam purchases appear by themselves |
-| **Installed** (your own dynamic collection) | Only the games really installed. Steam counts every non-Steam game as installed; this fixes it |
+| **Installed** (your own dynamic collection) | Only the games really installed. Steam counts every non-Steam game as installed; this fixes it. An Epic game you install from Steam joins it right away |
 
 ### Install and play from Steam
 
-- ⬇️ **Epic games install from Steam:** press **Play** on a game you haven't installed and it downloads in a
-  console window with a progress bar, offers to install what the game needs (such as Visual C++) and starts it.
-- 🧩 **Ubisoft Connect and EA app games** open their own launcher, which installs or starts them.
+- ⬇️ **Epic games install from Steam:** press **Play** on a game you haven't installed. A folder window lets you
+  choose where it goes (Heroic's folder is already selected), then it downloads in a console window with a progress
+  bar and offers to install what the game needs (such as Visual C++).
+- ✅ **Straight into "Installed":** when the download ends, the tool offers to put the game in your **Installed**
+  collection right away. Steam restarts for this (about 20 seconds), then you press Play.
+- 🧩 **Ubisoft Connect and EA app games** open their own launcher, which starts them or goes straight to their
+  install.
 - ▶️ **Steam overlay, Steam Input and "Playing" status** for your friends, for every game.
 
 ### Easy to run, safe to repeat
@@ -94,6 +98,9 @@ These come from Steam itself, so no tool can change them:
   downloads in their own launcher.
 - **Steam's built-in "installed" filter** (left panel, *Ready to play*) shows every non-Steam game as installed.
   Use your **Installed** collection instead (see [the user guide](docs/user-guide.md#installed-or-not-how-it-appears-in-steam)).
+- **Collections change only while Steam is closed:** Steam keeps them in memory and overwrites the file when it
+  closes. That's why the sync, and the "Installed" update after an install, restart Steam. Games installed or
+  uninstalled in Heroic, the EA app or Ubisoft Connect move in or out of **Installed** at the next sync.
 - Games bought on Epic that run through Ubisoft Connect or the EA app also need that launcher installed.
 
 ## Quick start
@@ -156,14 +163,16 @@ From a terminal you can also preview first:
 .\HeroicSteamSync.exe             # does it
 ```
 
-Steam then shows all your Epic games under **Library → Collections → Epic Games**, your **Installed** collection
-contains only the Epic games that are really installed, and every game has a **Steam Store** note with a link to
+Steam then shows all your Epic games under **Library → Collections → Epic Games**, your Ubisoft and EA games
+under **Ubisoft** and **EA**, your own Steam games under **Steam**, your **Installed** collection contains only the
+games that are really installed, and every game has a **Steam Store** note with a link to
 its Steam Store page on its page.
 
 > **Your "Installed" collection.** Steam counts every non-Steam game as installed, so a dynamic collection with the
 > *installed* filter would list all your Epic games. On every sync the tool takes the not-installed ones out of it,
 > exactly as if you removed them by hand (right-click → *Remove from Installed*), and puts them back once they are
-> installed. It does this by default for every **dynamic** collection named `Installed` (any capitalisation).
+> installed. An Epic game you install from Steam is put back right away (the tool asks first, because Steam has to
+> restart). It does this by default for every **dynamic** collection named `Installed` (any capitalisation).
 > If you don't have one, create it in Steam (**Collections → New dynamic collection**, filter **Installed**, name
 > it `Installed`) and sync again.
 
