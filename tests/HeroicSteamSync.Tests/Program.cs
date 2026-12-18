@@ -1059,10 +1059,20 @@ Test("EA app library: offers from its log, titles from the catalog, remembered p
 
     var installed = new LibraryGame(GameSource.EA, "1007968,1007969", "Battlefield 4™", true, @"D:\EA Games\BF4", LibraryGame.EaUrl("1007968,1007969"));
     var merged = EaLibrary.Merge(games, new() { installed }).Single();
-    Eq("ea:OFB-EAST:1", merged.Id);
-    Eq("ea:1007968,1007969", merged.FormerId, "shortcut made by 0.6");
+    // The EA app reads the link's ids as content ids: an offer id there made it show "Removed games" (0.7-0.8).
+    Eq("ea:1007968,1007077", merged.Id, "content ids of the game's base offers");
+    Eq("origin2://game/launch?offerIds=1007968,1007077&autoDownload=1", merged.LaunchUrl);
+    Eq("ea:OFB-EAST:1,ea:1007968,1007969", string.Join(",", merged.FormerIds), "shortcuts made by 0.7-0.8 (offer id) and 0.6 (installed ids)");
     True(merged.IsInstalled && merged.InstallDir == @"D:\EA Games\BF4", "installed");
-    Eq("ea:OFB-EAST:1", ManagedShortcut.IdOf(selfTarget.LaunchOptionsForUrl(merged.LaunchUrl)), "recognised on the next sync");
+    Eq("ea:1007968,1007077", ManagedShortcut.IdOf(selfTarget.LaunchOptionsForUrl(merged.LaunchUrl)), "recognised on the next sync");
+    Eq("1007968,1007077", EaLibrary.ContentIdsForLink("OFB-EAST:1", ea), "a 0.8 shortcut's offer id is turned into content ids when played");
+    Eq(null, EaLibrary.ContentIdsForLink("UNKNOWN:1", ea));
+
+    var sf = ShortcutsFile.Load(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+    sf.Add(ShortcutsFile.NewEntry("Battlefield 4", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsForUrl(LibraryGame.EaUrl("OFB-EAST:1")), "", 0));
+    var plan = Sync.Plan(new[] { merged }, sf, new SyncOptions(), selfTarget);
+    Eq(0, plan.ToAdd.Count, "the 0.8 shortcut is reused, not doubled");
+    Eq(1, plan.ToUpdate.Count, "and updated to the content-id link");
 });
 
 Test("Prune: nothing is removed for a launcher whose library couldn't be read", () =>

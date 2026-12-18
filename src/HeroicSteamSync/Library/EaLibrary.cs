@@ -9,7 +9,7 @@ namespace HeroicSteamSync.Library;
 /// content ids and title; folders are found from the uninstall entries in the registry, the EA app's download
 /// folder setting (downloadinplacedir in %LOCALAPPDATA%\Electronic Arts\EA Desktop\*.ini and
 /// %PROGRAMDATA%\EA Desktop\machine.ini) and the usual "EA Games" folders. Started with
-/// origin2://game/launch?offerIds=&lt;offer id&gt;, which the EA app handles.
+/// origin2://game/launch?offerIds=&lt;content ids&gt; (the EA app reads the ids of that link as content ids).
 /// </summary>
 public static class EaLibrary
 {
@@ -28,11 +28,18 @@ public static class EaLibrary
         foreach (var offers in owned)
         {
             var first = offers[0];
-            var ids = offers.Select(o => o.ContentId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var ids = offers.Select(o => o.ContentId).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
             var onDisk = left.FirstOrDefault(g => g.Key.Split(',').Any(ids.Contains));
             if (onDisk is not null) left.Remove(onDisk);
-            games.Add(new LibraryGame(GameSource.EA, first.OfferId, first.Title, onDisk is not null, onDisk?.InstallDir,
-                LibraryGame.EaUrl(first.OfferId), ArtPortrait: first.CoverUrl, ArtWide: first.WideUrl, FormerKey: onDisk?.Key));
+            // The EA app reads the ids of an origin2:// launch link as content ids: an offer id there is "not found" and
+            // the EA app shows its "Removed games" list instead of starting the game (seen with 0.7-0.8, Dec 2026).
+            // So the link (and the shortcut's identity) uses the game's content ids; the offer id is kept only to find
+            // shortcuts 0.7-0.8 made.
+            string key = ids.Count > 0 ? string.Join(",", ids) : first.OfferId;
+            var former = new[] { first.OfferId, onDisk?.Key }.OfType<string>().Where(k => k != key).Distinct(StringComparer.Ordinal);
+            games.Add(new LibraryGame(GameSource.EA, key, first.Title, onDisk is not null, onDisk?.InstallDir,
+                LibraryGame.EaUrl(key), ArtPortrait: first.CoverUrl, ArtWide: first.WideUrl,
+                FormerKey: string.Join(LibraryGame.FormerKeySeparator, former) is { Length: > 0 } f ? f : null));
         }
         games.AddRange(left);
         return games;
@@ -58,10 +65,22 @@ public static class EaLibrary
         return games;
     }
 
+    /// <summary>
+    /// The content ids to put in an origin2:// link for <paramref name="ids"/> (an offer id from a 0.7-0.8 shortcut),
+    /// from the library the last sync remembered; null when it isn't known.
+    /// </summary>
+    public static string? ContentIdsForLink(string ids, EaOwned library)
+    {
+        if (ids.Contains(',')) return null; // already content ids
+        var content = library.ContentIdsFor(ids);
+        return content.Count > 0 ? string.Join(",", content) : null;
+    }
+
     /// <summary>The folder of the installed EA game a shortcut belongs to (offer id or content ids), or null.</summary>
     public static string? InstallDirOf(string key, EaOwned library)
     {
         var ids = library.ContentIdsOf(key);
+        ids.UnionWith(key.Split(','));
         return ScanInstalled().FirstOrDefault(g => g.Key == key || g.Key.Split(',').Any(ids.Contains))?.InstallDir;
     }
 

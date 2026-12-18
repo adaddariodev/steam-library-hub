@@ -119,7 +119,10 @@ public static class Sync
         foreach (var g in games)
         {
             if (!o.Sources.Contains(g.Source)) continue; // launcher not picked: its shortcuts stay as they are
-            if (!managed.TryGetValue(g.Id, out var entry) && g.FormerId is { } former) managed.TryGetValue(former, out entry);
+            KvNode? entry = null;
+            if (!managed.TryGetValue(g.Id, out entry))
+                foreach (var former in g.FormerIds)
+                    if (managed.TryGetValue(former, out entry)) break;
             if (entry is not null) accounted.Add(entry);
 
             if (g.IsApp && !o.IncludeApps)

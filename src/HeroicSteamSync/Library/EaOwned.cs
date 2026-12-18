@@ -47,6 +47,19 @@ public sealed partial class EaOwned
         return known.Count == 0 ? null : BaseGames(known.Values);
     }
 
+    /// <summary>The content ids of the base-game offers of this offer's game, in the order the sync uses (empty when unknown).</summary>
+    public List<string> ContentIdsFor(string offerId)
+    {
+        foreach (var account in LoadRoot().Select(a => a.Key).ToList())
+        {
+            var offers = Load(account);
+            if (offers.TryGetValue(offerId, out var offer))
+                return BaseGames(offers.Values).FirstOrDefault(g => g[0].Slug == offer.Slug)?
+                    .Select(o => o.ContentId).OfType<string>().Distinct(StringComparer.Ordinal).ToList() ?? new();
+        }
+        return new();
+    }
+
     /// <summary>All content ids of the game this offer belongs to, from what the last sync remembered.</summary>
     public HashSet<string> ContentIdsOf(string offerId)
     {
