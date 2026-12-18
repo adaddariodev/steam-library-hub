@@ -675,14 +675,14 @@ public static class Sync
         return moved;
     }
 
-    private static void Backup(string path, string backupDir)
+    internal static void Backup(string path, string backupDir)
     {
         if (!File.Exists(path)) return;
         Directory.CreateDirectory(backupDir);
         File.Copy(path, Path.Combine(backupDir, Path.GetFileName(path)), overwrite: true);
     }
 
-    private static void WriteAtomic(string path, byte[] bytes)
+    internal static void WriteAtomic(string path, byte[] bytes)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".heroicsync.tmp";

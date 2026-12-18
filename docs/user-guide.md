@@ -236,9 +236,13 @@ Finished installation process in 245.10 seconds.
 Hades is installed.
 
 This game needs Microsoft Visual C++ 2015-2022. Install it now? Windows may ask for permission. [Y/n]:
-Steam's "Installed" collection updates the next time you run the sync.
 
-Press Enter to play now, or close this window to play later from Steam.
+Show Hades in your "Installed" collection now? Steam closes and starts again (about 20 seconds). [Y/n]:
+Closing Steam...
+Hades is now in your "Installed" collection.
+Starting Steam again...
+
+Press Play on Hades in Steam to start it.
 ```
 
 - **Folder:** a Windows folder window opens with Heroic's default install path selected. Press OK to use it, or
@@ -254,6 +258,10 @@ Press Enter to play now, or close this window to play later from Steam.
 - **Prerequisites:** if the game lists any (Visual C++, DirectX, ...), the tool offers to run their installer.
   Legendary skips them when run unattended, and Heroic doesn't run them on Windows.
 - **DLC:** not downloaded. Install DLC from Heroic if you need it.
+- **"Installed" collection:** if you have a dynamic **Installed** collection, the game is put in it right away.
+  Steam keeps collections in memory while it's open, so the tool asks first, closes Steam, updates the collection
+  and starts Steam again; then press Play in Steam. Say no and it happens at your next sync. Games installed or
+  uninstalled in Heroic, the EA app or Ubisoft Connect move in or out at the next sync.
 - While the download runs, Steam shows you as "Playing" the game, because Steam started the tool.
 
 ---
@@ -276,8 +284,8 @@ What the tool does instead:
 | Steam's built-in installed filter (left panel, *Ready to play*) | Still all Epic games: Steam has no installed flag for non-Steam games |
 
 Installed status comes from Legendary's `installed.json` in Heroic's folder, so a game installed from Steam or
-from Heroic counts as soon as it's installed. The collections are only rewritten when you run the sync: Steam
-can't be edited while it's running.
+from Heroic counts as soon as it's installed. The collections are rewritten when you run the sync, and right after
+an Epic game is installed from Steam (see above): Steam can't be edited while it's running.
 
 Collections are written to Steam's local collections file, which Steam then syncs to your account, with a
 `version` field the way Steam ROM Manager writes them. Versions 0.2–0.4 also created "Epic Games - Installed" and
