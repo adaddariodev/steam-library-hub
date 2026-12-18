@@ -35,6 +35,14 @@ public static partial class Launcher
             if (rc != 0) { Pause(); return rc; }
             installed = heroic.ReadInstalled();
             if (!installed.TryGetValue(appName, out game)) { Console.WriteLine("The game is not listed as installed after all."); Pause(); return 1; }
+            if (InstalledCollection.UpdateAfterInstall(title, $"epic:{appName}", Console.In, Console.Out))
+            {
+                // A game started now wouldn't show as playing in the Steam that just started.
+                Console.WriteLine();
+                Console.WriteLine($"Press Play on {title} in Steam to start it.");
+                Pause();
+                return 0;
+            }
             Console.WriteLine();
             Console.WriteLine("Press Enter to play now, or close this window to play later from Steam.");
             Console.ReadLine();
@@ -245,7 +253,6 @@ public static partial class Launcher
 
         Console.WriteLine($"{title} is installed.");
         RunPrerequisite(heroic, appName);
-        Console.WriteLine("Steam's \"Installed\" collection updates the next time you run the sync.");
         return 0;
     }
 
