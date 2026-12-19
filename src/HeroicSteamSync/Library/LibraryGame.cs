@@ -2,8 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace HeroicSteamSync.Library;
 
-/// <summary>The launcher a game runs through: the four choices of the sync menu. Epic and GOG games run through Heroic.</summary>
-public enum GameSource { Epic, Ubisoft, EA, Gog }
+/// <summary>The launcher a game runs through: the four launchers of the sync menu (Epic and GOG games run through
+/// Heroic), and the emulators on this PC.</summary>
+public enum GameSource { Epic, Ubisoft, EA, Gog, Emulator }
 
 /// <summary>
 /// One game that can become a Steam shortcut, whatever launcher it comes from.
@@ -11,6 +12,7 @@ public enum GameSource { Epic, Ubisoft, EA, Gog }
 /// (heroic://launch?appName=...) even when Ubisoft Connect or the EA app runs them, so Heroic recognises them.</para>
 /// <para>GOG games (<see cref="GameSource.Gog"/>) are in your Heroic GOG library and keep Heroic's GOG link
 /// (heroic://launch?appName=&lt;GOG id&gt;&amp;runner=gog) for the same reason.</para>
+/// <para>Emulator games: <see cref="Key"/> is the game's file, <see cref="Platform"/> its system ("SNES", "PS2").</para>
 /// </summary>
 public sealed record LibraryGame(
     GameSource Source,
@@ -27,10 +29,12 @@ public sealed record LibraryGame(
     string? ArtLogo = null,
     string? FormerKey = null,
     string? ArtHero = null,
-    string? ArtIcon = null)
+    string? ArtIcon = null,
+    string? Platform = null)
 {
     /// <summary>Identity of the game's shortcut: "epic:&lt;app name&gt;", "ubisoft:&lt;game id&gt;", "ea:&lt;offer id&gt;"
-    /// (content ids for an installed EA game that isn't in your known EA library), "gog:&lt;GOG product id&gt;".</summary>
+    /// (content ids for an installed EA game that isn't in your known EA library), "gog:&lt;GOG product id&gt;",
+    /// "emulator:&lt;full path of the game's file&gt;".</summary>
     public string Id => FromEpic ? $"epic:{Key}" : $"{SourceKey(Source)}:{Key}";
 
     /// <summary>Started through Heroic (Epic and GOG games): its shortcut points at the same program as Epic games.</summary>
@@ -46,14 +50,15 @@ public sealed record LibraryGame(
     /// <summary>The first of <see cref="FormerIds"/>, or null.</summary>
     public string? FormerId => FormerIds.FirstOrDefault();
 
-    /// <summary>Where the game was bought, for messages and name clashes.</summary>
-    public string StoreLabel => FromEpic ? "Epic Games" : LauncherLabel(Source);
+    /// <summary>Where the game was bought (an emulator game's system), for messages and name clashes.</summary>
+    public string StoreLabel => FromEpic ? "Epic Games" : Platform ?? LauncherLabel(Source);
 
     public static string LauncherLabel(GameSource s) => s switch
     {
         GameSource.Epic => "Epic Games",
         GameSource.Ubisoft => "Ubisoft Connect",
         GameSource.Gog => "GOG",
+        GameSource.Emulator => "Emulators",
         _ => "EA app",
     };
 
@@ -62,6 +67,7 @@ public sealed record LibraryGame(
         GameSource.Epic => "epic",
         GameSource.Ubisoft => "ubisoft",
         GameSource.Gog => "gog",
+        GameSource.Emulator => "emulator",
         _ => "ea",
     };
 
@@ -70,6 +76,7 @@ public sealed record LibraryGame(
         id.StartsWith("ubisoft:", StringComparison.Ordinal) ? GameSource.Ubisoft
         : id.StartsWith("ea:", StringComparison.Ordinal) ? GameSource.EA
         : id.StartsWith("gog:", StringComparison.Ordinal) ? GameSource.Gog
+        : id.StartsWith("emulator:", StringComparison.Ordinal) ? GameSource.Emulator
         : GameSource.Epic;
 
     public static string EpicUrl(string appName) => $"heroic://launch?appName={appName}&runner=legendary";
@@ -94,6 +101,8 @@ public static partial class ManagedShortcut
         if (m.Success) return $"ubisoft:{m.Groups[1].Value}";
         m = OurEa().Match(launchOptions);
         if (m.Success) return $"ea:{m.Groups[1].Value}";
+        m = OurEmulator().Match(launchOptions);
+        if (m.Success) return $"emulator:{m.Groups[1].Value}";
         return null;
     }
 
@@ -122,4 +131,6 @@ public static partial class ManagedShortcut
     private static partial Regex OurEa();
     [GeneratedRegex("uplay://launch/(\\d+)")]
     private static partial Regex AnyUbisoft();
+    [GeneratedRegex("(?:^|\\s)play \"emulator://[a-z0-9]+/([^\"]+)\"")]
+    private static partial Regex OurEmulator();
 }
