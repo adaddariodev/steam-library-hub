@@ -22,3 +22,6 @@ TestResults/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local run output (settings, logs and backups written next to the repo by test runs)
+/HeroicSteamSync/
