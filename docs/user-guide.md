@@ -11,6 +11,7 @@
 - [Installed or not: how it appears in Steam](#installed-or-not-how-it-appears-in-steam)
 - [Steam Store notes](#steam-store-notes)
 - [Game icons](#game-icons)
+- [Removing everything: Steam as it was](#removing-everything-steam-as-it-was)
 
 ---
 
@@ -111,6 +112,8 @@ Type 1 or 2, then press Enter [2]:
   for it are not updated or removed.
 - **Epic games run by Ubisoft Connect or the EA app** (bought on Epic, such as SKULL AND BONES™) belong to choice 1
   or 2, because those launchers run them; see [below](#ubisoft-connect-and-ea-app).
+- **R instead of a number** doesn't sync: it removes everything the tool added and restores Steam as it was
+  ([details](#removing-everything-steam-as-it-was)). It's never remembered as your last answer.
 
 ### 1. Only games you don't have on Steam
 
@@ -341,3 +344,74 @@ there. The icon's address comes from Steam's public `ICommunityService/GetApps` 
 as `Steam\userdata\<id>\config\grid\<shortcut id>_icon.jpg` and set as the shortcut's icon. An icon you chose
 yourself in the shortcut's properties is kept. Games not sold on Steam keep Steam's default icon. Turn it off with
 `--no-icons` (or `--no-art`, which skips every image).
+
+---
+
+## Removing everything: Steam as it was
+
+The restore takes out of Steam, and off this PC, everything the tool ever added, for every launcher you synced. Start
+it by typing **R** at the first question of the menu, or from a terminal:
+
+```powershell
+.\HeroicSteamSync.exe restore --dry-run   # shows what would be removed; changes nothing
+.\HeroicSteamSync.exe restore             # shows it again, asks, then does it
+```
+
+It lists what it found and asks before changing anything (Enter means no):
+
+```text
+Removing everything this tool added
+-----------------------------------
+  Steam account 123456789:
+    Games to remove from Steam (4):
+      x Battlefield 4  [EA app]
+      x Fall Guys
+      x Far Cry 3  [Ubisoft Connect]
+      x Hades
+    Collections to delete: Epic Games, Ubisoft, EA, Steam
+    Your collections to take the tool's games out of: Installed
+    Library images and icons to delete: 16
+    "Steam Store" notes to remove: 4 (your own notes stay)
+    Not touched: 1 non-Steam game you added yourself or with another tool
+  This PC:
+    The tool's files to delete in C:\Users\me\AppData\Local\HeroicSteamSync: artwork-123456789.json, ea-library.json, last-sync.log, settings.json, steam-appids.json, backups of 2 syncs
+  [OK] To remove: 4 games, 4 collections, 16 images, 4 notes, 7 files of the tool.
+
+       A backup of every file that changes goes to C:\Users\me\Documents first.
+    Remove all of this? [y/N]:
+```
+
+**What goes:**
+
+- **The games the tool added**, from every launcher: every shortcut that starts `HeroicSteamSync.exe` (under any
+  name, and any version of it). Shortcuts in Heroic's own format (`--direct-heroic`) go too when the tool synced
+  them. Epic shortcuts made by Heroic's "Add to Steam" before your first sync go as well, because the sync took
+  them over; Heroic can add them again.
+- **The tool's collections:** Epic Games (or your `--collection` name), Ubisoft, EA, Steam, and any other the tool
+  made, also in older versions, plus a library shelf that shows one of them.
+- **The tool's games in your own collections** (Installed, Favorites, Hidden, a "Ubisoft" or "EA" collection of
+  yours...): they are taken out, so these collections are as you made them. Your collections themselves stay.
+- **Their library images and icons** in `config\grid`, also images you replaced yourself for these games, and Steam's
+  logo position files for them.
+- **The "Steam Store" notes** the tool added. A notes file that also holds your own notes keeps them.
+- **The tool's folder** `%LOCALAPPDATA%\HeroicSteamSync`: your menu answers and Steam Web API key
+  (`settings.json`), the image records, the Steam ids and the EA library it remembered, `last-sync.log` and the
+  backups of every sync. Every Steam account on this PC is restored (pick one with `--user`).
+
+**What stays:**
+
+- Your Steam games, and the non-Steam games you added yourself or with another tool (BoilR, Heroic's "Add to
+  Steam" for games the tool never synced...), untouched.
+- Heroic, Ubisoft Connect, the EA app, your emulators and ROMs, and every game you installed with them. Uninstall
+  them from Windows Settings if you don't need them.
+- The program itself, `HeroicSteamSync.exe`: delete it (and its folder) whenever you like.
+
+**The backup.** Before changing anything, the restore copies every file it changes or deletes into one zip in your
+**Documents** folder, `Steam Library Hub backup <date>.zip`, with a "How to undo.txt" inside. To undo the restore,
+close Steam and copy the zip's two folders back, as that file explains; or simply run the sync again, which adds
+your games back. Delete the zip once you're happy. `--no-backup` skips it.
+
+As for the sync, Steam is closed cleanly while its files change and started again at the end (`--no-restart-steam`
+stops instead). From a script, where nobody can answer the question, add `--yes`; without it nothing is changed.
+Steam syncs collections and notes between your PCs, so those are restored on your other PCs too. Non-Steam games
+aren't synced: on another PC where you used the tool, run the restore there as well.

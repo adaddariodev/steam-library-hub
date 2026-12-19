@@ -61,7 +61,8 @@ public sealed class Settings
 /// <summary>The questions asked before a sync started by hand (typed numbers, Enter keeps the last choice).</summary>
 public static class Menu
 {
-    public static HashSet<GameSource> AskSources(HashSet<GameSource> current, TextReader input, TextWriter output)
+    /// <summary>The launchers to sync, or null when R was typed: remove everything the tool added instead (the restore).</summary>
+    public static HashSet<GameSource>? AskSources(HashSet<GameSource> current, TextReader input, TextWriter output)
     {
         Ui.Section(output, "Which games do you want in Steam?");
         output.WriteLine("  1. Ubisoft Connect games");
@@ -71,12 +72,14 @@ public static class Menu
         string def = Numbers(current);
         output.WriteLine();
         output.WriteLine($"  Type one or more numbers (for example 1 3) and press Enter.");
+        output.WriteLine($"  Or type R to remove everything this tool added, and restore Steam as it was.");
         while (true)
         {
             output.Write($"  Just Enter keeps your last choice [{def}]: ");
             var line = input.ReadLine();
             if (line is null) { output.WriteLine(); return current; }
             if (string.IsNullOrWhiteSpace(line)) return current;
+            if (line.Trim().Equals("R", StringComparison.OrdinalIgnoreCase)) return null;
             if (ParseSources(line) is { } chosen) return chosen;
             output.WriteLine("  Please type 1, 2, 3 or 4 (several are fine, for example 1 3).");
         }

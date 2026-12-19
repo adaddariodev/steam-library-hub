@@ -13,6 +13,8 @@ namespace HeroicSteamSync;
 public sealed class Artwork : IDisposable
 {
     private static readonly string[] KnownExtensions = { ".png", ".jpg", ".jpeg", ".webp" };
+    /// <summary>The image slots of one game in grid: portrait, wide header, hero, logo and icon.</summary>
+    public static readonly string[] SlotSuffixes = { "p", "", "_hero", "_logo", "_icon" };
 
     // 1x1 transparent PNG (same bytes as Heroic's transparentSteamLogoHex): hides the title text over the hero image.
     private static readonly byte[] TransparentPng = Convert.FromHexString(
@@ -184,12 +186,22 @@ public sealed class ArtworkState
         lock (_lock) _slots[slot] = (hash, source);
     }
 
+    /// <summary>The shortcut ids the tool has written images for (the number at the start of each slot name).</summary>
+    public HashSet<uint> ShortcutIds()
+    {
+        var ids = new HashSet<uint>();
+        lock (_lock)
+            foreach (var slot in _slots.Keys)
+                if (uint.TryParse(new string(slot.TakeWhile(char.IsAsciiDigit).ToArray()), out var id) && id != 0) ids.Add(id);
+        return ids;
+    }
+
     /// <summary>When a shortcut's id changes, its images are renamed; their records follow.</summary>
     public void Rename(IEnumerable<(uint From, uint To)> renames)
     {
         lock (_lock)
             foreach (var (from, to) in renames)
-                foreach (var suffix in new[] { "p", "", "_hero", "_logo", "_icon" })
+                foreach (var suffix in Artwork.SlotSuffixes)
                     if (_slots.Remove($"{from}{suffix}", out var v)) _slots[$"{to}{suffix}"] = v;
     }
 
