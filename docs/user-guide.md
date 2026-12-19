@@ -369,7 +369,7 @@ Removing everything this tool added
       x Far Cry 3  [Ubisoft Connect]
       x Hades
     Collections to delete: Epic Games, Ubisoft, EA, Steam
-    Your collections to take the tool's games out of: Installed
+    Your collections, kept, with only the tool's games taken out: Installed
     Library images and icons to delete: 16
     "Steam Store" notes to remove: 4 (your own notes stay)
     Not touched: 1 non-Steam game you added yourself or with another tool
@@ -390,7 +390,8 @@ Removing everything this tool added
 - **The tool's collections:** Epic Games (or your `--collection` name), Ubisoft, EA, Steam, and any other the tool
   made, also in older versions, plus a library shelf that shows one of them.
 - **The tool's games in your own collections** (Installed, Favorites, Hidden, a "Ubisoft" or "EA" collection of
-  yours...): they are taken out, so these collections are as you made them. Your collections themselves stay.
+  yours...). The collections themselves are never deleted: your "Installed" collection stays, with its filter and
+  your own changes, and only the tool's games (and the exclusions the sync added for them) are taken out.
 - **Their library images and icons** in `config\grid`, also images you replaced yourself for these games, and Steam's
   logo position files for them.
 - **The "Steam Store" notes** the tool added. A notes file that also holds your own notes keeps them.

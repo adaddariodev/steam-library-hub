@@ -1424,6 +1424,8 @@ TestAsync("Restore end to end: Steam is as before the first sync, your own thing
             var key = item[0].GetString()!;
             if (key == "user-collections.uc-CBfMs2jZAet6") // Installed: the syncs changed its lists; they are back as they were
             {
+                True(!byKey[key].TryGetProperty("is_deleted", out _), "your Installed collection stays");
+                Eq("Installed", JsonDocument.Parse(byKey[key].GetProperty("value").GetString()!).RootElement.GetProperty("name").GetString());
                 var was = JsonDocument.Parse(item[1].GetProperty("value").GetString()!).RootElement;
                 var now = JsonDocument.Parse(byKey[key].GetProperty("value").GetString()!).RootElement;
                 foreach (var list in new[] { "added", "removed", "filterSpec" })

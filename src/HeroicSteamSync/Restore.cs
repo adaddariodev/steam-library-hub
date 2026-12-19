@@ -371,7 +371,7 @@ public static partial class Restore
                     Console.WriteLine($"      x {name}{(launcher is "" or "Epic Games" ? "" : $"  [{launcher}]")}");
             }
             if (p.DeletedCollections.Count > 0) Console.WriteLine($"    Collections to delete: {string.Join(", ", p.DeletedCollections)}");
-            if (p.CleanedCollections.Count > 0) Console.WriteLine($"    Your collections to take the tool's games out of: {string.Join(", ", p.CleanedCollections)}");
+            if (p.CleanedCollections.Count > 0) Console.WriteLine($"    Your collections, kept, with only the tool's games taken out: {string.Join(", ", p.CleanedCollections)}");
             if (p.Images.Count > 0) Console.WriteLine($"    Library images and icons to delete: {p.Images.Count}");
             if (p.Notes.Count > 0) Console.WriteLine($"    \"Steam Store\" notes to remove: {p.Notes.Count} (your own notes stay)");
             if (p.KeptShortcuts > 0) Console.WriteLine($"    Not touched: {p.KeptShortcuts} non-Steam {(p.KeptShortcuts == 1 ? "game" : "games")} you added yourself or with another tool");
@@ -400,7 +400,7 @@ public static partial class Restore
         var deleted = plans.SelectMany(p => p.DeletedCollections).Distinct().ToList();
         var cleaned = plans.SelectMany(p => p.CleanedCollections).Distinct().ToList();
         if (deleted.Count > 0) Ui.Ok($"Collections deleted: {string.Join(", ", deleted)}.");
-        if (cleaned.Count > 0) Ui.Ok($"The tool's games taken out of your collections: {string.Join(", ", cleaned)}.");
+        if (cleaned.Count > 0) Ui.Ok($"Your collections kept, with only the tool's games taken out: {string.Join(", ", cleaned)}.");
         int images = plans.Sum(p => p.Images.Count), notes = plans.Sum(p => p.Notes.Count);
         if (images > 0) Ui.Ok($"Library images and icons deleted: {images}.");
         if (notes > 0) Ui.Ok($"\"Steam Store\" notes removed: {notes} (your own notes stay).");
