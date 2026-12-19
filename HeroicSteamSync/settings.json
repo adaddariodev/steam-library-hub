@@ -1,0 +1,21 @@
+{
+  "sources": [
+    "ubisoft",
+    "ea",
+    "epic",
+    "gog",
+    "emulator"
+  ],
+  "all": true,
+  "oneCopy": false,
+  "steamApiKey": null,
+  "steamApiKeyDeclined": false,
+  "romFolders": [
+    "/tmp/e2e-J8rt/ROMs"
+  ],
+  "emulatorFolders": [
+    "/tmp/e2e-J8rt/Emulators"
+  ],
+  "steamGridDbKey": null,
+  "steamGridDbKeyDeclined": false
+}

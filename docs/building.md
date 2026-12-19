@@ -49,10 +49,11 @@ on-disk format, with anonymized content: see the [fixtures README](../tests/Hero
 2. runs the tests;
 3. publishes the single-file exe and checks that it starts (`--help`),
    then runs it for real against a fake Steam and Heroic folder: the shortcut, the collection and the
-   Steam Store note (live GamesDB lookup for ABZU) must be written, and a second run must find nothing to change;
+   Steam Store note (live GamesDB lookup for ABZU) must be written, a second run must find nothing to change, and
+   a third run with a ROM folder and a fake RetroArch must add the emulator game and its "Emulator" collection;
 4. **only if there is no `v<Version>` tag yet:** creates a GitHub Release `v<Version>` with
    `HeroicSteamSync-<Version>-win-x64.exe` and auto-generated notes;
-5. then deletes all but the **2 newest releases**, with their tags.
+5. then deletes every older release with its tag, so only the **newest release** is left.
 
 Builds are not stored as Actions artifacts, so they don't use the account's Actions storage.
 
