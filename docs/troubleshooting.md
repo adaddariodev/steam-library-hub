@@ -37,6 +37,8 @@
 | Play on an emulator game says no emulator was found | Install the emulator it names, or sync with `--emulators-folder "<its folder>"`, then press Play again |
 | The emulator opens but the game doesn't start, or shows an error | Open the emulator by itself and check its settings: many systems (PlayStation, PS2, Saturn, Sega CD...) need their BIOS files in the emulator's folder, and a RetroArch core may need its own |
 | An emulator game is in Steam twice | Another shortcut (Steam ROM Manager's, for example) points to the same game with a different path, such as another drive letter. Remove one of them |
+| You want Steam back as it was, without the tool's games | Run `HeroicSteamSync.exe restore` (or type R in the menu); [what it removes](user-guide.md#removing-everything-steam-as-it-was) |
+| You want the games back after a restore | Run the sync again, or put back the files from the backup zip in Documents ("How to undo.txt" inside) |
 
 ---
 

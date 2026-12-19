@@ -298,6 +298,28 @@ public static partial class SteamNotes
         return Result.Write;
     }
 
+    public enum Removal { NoteNotThere, DeleteFile, Rewrite }
+
+    /// <summary>
+    /// For the restore: the notes file without the tool's note. <see cref="Removal.DeleteFile"/> when the tool's note
+    /// was the only one, <see cref="Removal.Rewrite"/> (with <paramref name="json"/>) when your own notes are kept.
+    /// A file without the tool's note, or one in an unknown format, is left alone.
+    /// </summary>
+    public static Removal RemoveOurNote(string existingJson, out string? json)
+    {
+        json = null;
+        JsonObject? root;
+        try { root = JsonNode.Parse(existingJson) as JsonObject; }
+        catch (JsonException) { return Removal.NoteNotThere; }
+        if (root?["notes"] is not JsonArray notes) return Removal.NoteNotThere;
+        var ours = notes.Where(n => (string?)n?["id"] == OurNoteId).ToList();
+        if (ours.Count == 0) return Removal.NoteNotThere;
+        if (ours.Count == notes.Count) return Removal.DeleteFile;
+        foreach (var n in ours) notes.Remove(n);
+        json = root.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        return Removal.Rewrite;
+    }
+
     [GeneratedRegex("[^a-zA-Z0-9]")]
     private static partial Regex NonAlnum();
 

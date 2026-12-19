@@ -157,6 +157,7 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 | `Library/UbisoftCache.cs`, `Library/EaOwned.cs` | The games you own there, read from each launcher's own files |
 | `Steam/SteamOwnership.cs` | Which Steam games you have (local files or the Steam Web API) |
 | `Sync.cs` | Plans and applies the sync; backups, atomic writes, Steam stop/start, image renames |
+| `Restore.cs` | `restore`: finds and removes everything the tool added, after one zip backup |
 | `Launcher.cs` | `play`: launch through Heroic and wait; console install with progress, checks, prerequisites; start an emulator game in its emulator |
 | `ShortcutTarget.cs` | What shortcuts point to (this exe, `dotnet` + dll, or Heroic directly) |
 | `Heroic/HeroicInstall.cs` | Finds Heroic; reads the library cache, `installed.json`, default install path; Heroic's link format |
@@ -195,8 +196,26 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 
 Backups go to `%LOCALAPPDATA%\HeroicSteamSync\backups\<date-time>\`.
 
-**Undo a sync:** close Steam, copy `shortcuts.vdf` (and `cloud-storage-namespace-1.json`) from the backup folder
+**Remove everything the tool added:** run `HeroicSteamSync.exe restore` (or type R in the menu). It undoes every
+row of the table above except the last two, for every launcher, and keeps a zip of what it removed; see
+[the user guide](user-guide.md#removing-everything-steam-as-it-was).
+**Undo one sync:** close Steam, copy `shortcuts.vdf` (and `cloud-storage-namespace-1.json`) from the backup folder
 back into `Steam\userdata\<id>\config\` (and its `cloudstorage` subfolder), start Steam.
-**Remove the Epic games from Steam:** do the same with the backup from before your first sync, or remove the
-shortcuts in Steam (right-click → Manage → Remove non-Steam game from your library).
 **Uninstall a game:** use Heroic. Then run the sync so it leaves *Installed*.
+
+### What the restore counts as the tool's
+
+The restore finds what to remove by recognising it, so it also works after syncs made by older versions. A new
+launcher or feature is covered as long as it follows these rules:
+
+| What | Recognised by |
+|---|---|
+| Shortcuts | They start this program (`HeroicSteamSync*.exe`, the running exe, or `dotnet` with `HeroicSteamSync.dll`). A shortcut in Heroic's own format (`heroic://` without this program) counts only when the tool kept images for it (`artwork-<id>.json`) |
+| Collections | Their key starts with `user-collections.heroicsync-` (made with `Collections.SetOwnCollection`, `SetOwnDynamicCollection` or `FillCollection`); also the library shelves that show them |
+| Games in your collections | Ids of the removed shortcuts, of the slots in `artwork-<id>.json` and of the games in the tool's own collections, unless a shortcut that stays has the same id |
+| Images | `grid\<id>p`, `<id>`, `<id>_hero`, `<id>_logo`, `<id>_icon` (any image type), `<id>.json` and `.tmp` leftovers, for the ids above |
+| Notes | The note with id `heroicsync-steam-store` |
+| Files | Everything in `%LOCALAPPDATA%\HeroicSteamSync` except `.exe`, `.dll`, `.pdb` and `HeroicSteamSync.*` files, and `*.heroicsync.tmp` next to Steam's files |
+
+So: start new shortcuts through this program, make collections with those helpers, and keep any file the tool
+writes in `SyncOptions.StateDir`. Anything else needs its own step in `Restore.cs`.

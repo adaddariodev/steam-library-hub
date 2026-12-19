@@ -5,6 +5,7 @@
 ```text
 HeroicSteamSync [sync] [options]    add your games to Steam / update them (default)
 HeroicSteamSync list   [options]    show the games of each launcher: [installed] or [ owned ]
+HeroicSteamSync restore [options]   remove everything this tool added to Steam and this PC (Steam as it was)
 HeroicSteamSync play <link>         what the Steam shortcuts run: heroic:// (install if needed, then play),
                                     uplay://, origin2:// or emulator:// (start the game in its emulator)
 HeroicSteamSync --help
@@ -46,3 +47,17 @@ HeroicSteamSync --help
 
 `list` also shows your emulator games, with their system (`[SNES]`, `[PS2]`...), once a ROM folder is saved.
 `--no-art` also skips the SteamGridDB lookup.
+
+| Restore option | Effect |
+|---|---|
+| `--dry-run` | Shows what would be removed; changes nothing |
+| `--yes` | Don't ask before removing. Needed when nobody can answer (a script, redirected input); without it nothing is changed |
+| `--no-backup` | Don't keep the zip of everything changed or deleted (by default it goes to your Documents folder) |
+| `--no-restart-steam` | If Steam is open, stop instead of closing it cleanly and starting it again |
+| `--user <accountId>` | Restore only this Steam user. Default: every Steam user on this PC |
+| `--steam-path <dir>` | Steam folder, as for the sync |
+
+The restore is also choice **R** of the sync menu. What it removes and keeps:
+[user guide](user-guide.md#removing-everything-steam-as-it-was). Exit codes: `0` done (or nothing to remove, or
+you answered no) · `1` not done (no `--yes` without a console, a file that couldn't be written or removed) ·
+`2` Steam is open and `--no-restart-steam` was given · `3` Steam didn't close within 60 seconds.
