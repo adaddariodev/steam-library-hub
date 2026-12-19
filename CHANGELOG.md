@@ -7,13 +7,34 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
 ### Added
+- **GOG games, through Heroic.** Sign in to GOG in Heroic (Log in → GOG) and your whole GOG library comes to Steam
+  like your Epic games, installed or not, without GOG Galaxy: shortcuts that run through Heroic (with Heroic's own
+  `heroic://launch?appName=<GOG id>&runner=gog` link, so Heroic's "Add to Steam" never adds a second one), a "GOG"
+  collection, the "Installed" collection, Steam Store notes (found through GOG GamesDB), Steam's images and icon
+  for games sold on Steam, and GOG's own covers, background and square icon for the others. DLC and Heroic's
+  "Galaxy Common Redistributables" are left out.
+- **Play on a GOG game that isn't installed** opens Heroic on its "install it?" question, with Heroic's install
+  window. The console waits until Heroic has installed it, then offers to put it in "Installed" right away, as
+  after an Epic install.
+- **Menu choice 4: GOG games**; "All of them" is now 5. `--sources` takes `gog`. If you had picked all three
+  launchers before, GOG is included too: type `1 2 3` once if you don't use GOG.
+- The launcher check also checks that Heroic is signed in to GOG, and offers to open Heroic so you can sign in.
+  Heroic is offered for install only once when it's needed for both Epic and GOG.
+- A Steam shortcut to GOG Galaxy for a game (as BoilR and Playnite make them) counts as that game already being
+  in Steam, so it isn't added twice.
 - **Restore Steam as it was.** Type R at the first menu question, or run `HeroicSteamSync.exe restore`, to remove
   everything the tool added, for every launcher and every Steam account on this PC: its games, its collections (and
   its games in your own ones, which stay, such as Installed), their images and icons, its "Steam Store" notes, and its folder
   in `%LOCALAPPDATA%\HeroicSteamSync` (settings, records, the log and the sync backups). Your own non-Steam games,
   collections and notes stay, and so do the launchers and installed games. It shows what it found and asks first;
   a zip in Documents keeps every file it changes or deletes. Options: `--dry-run`, `--yes`, `--no-backup`.
+
+### Changed
+- With two launchers' copies of a game (every copy), the GOG copy gets the store in its name (`Hades (GOG)`), so
+  no shortcut an earlier sync made is renamed. With "one copy", GOG comes after Epic, Ubisoft Connect and the EA app.
 
 ## [0.8.3] - 2026-12-18
 

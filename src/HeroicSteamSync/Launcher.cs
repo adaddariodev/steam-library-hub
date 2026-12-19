@@ -9,16 +9,19 @@ using HeroicSteamSync.Heroic;
 namespace HeroicSteamSync;
 
 /// <summary>
-/// What a Steam shortcut runs: "HeroicSteamSync play heroic://launch?appName=...&runner=legendary".
+/// What a Steam shortcut runs: "HeroicSteamSync play heroic://launch?appName=...&runner=legendary" (Epic) or
+/// "...&runner=gog" (GOG).
 /// Installed game: starts it through Heroic and stays alive while it runs, so Steam shows it as playing.
-/// Not installed: downloads it right here in the console with Heroic's own legendary.exe, then starts it.
+/// Not installed: an Epic game downloads right here in the console with Heroic's own legendary.exe, then starts;
+/// a GOG game is installed by Heroic, which opens and asks, while this window waits for the download to end.
 /// </summary>
 public static partial class Launcher
 {
     public static int Play(HeroicInstall heroic, string heroicUrl)
     {
+        if (HeroicInstall.GogIdFromHeroicShortcut(heroicUrl) is { } gogId) return PlayGog(heroic, gogId, heroicUrl);
         var appName = HeroicInstall.AppNameFromHeroicShortcut($"\"{heroicUrl}\"")
-            ?? throw new ArgumentException($"Not a Heroic Epic link: {heroicUrl}");
+            ?? throw new ArgumentException($"Not a Heroic Epic or GOG link: {heroicUrl}");
 
         // Epic games run by Ubisoft Connect or the EA app: Heroic's legendary.exe opens that launcher signed in
         // with your Epic account ("legendary launch <game> --ubisoft/--origin"); the launcher installs and starts it.
@@ -124,6 +127,111 @@ public static partial class Launcher
         string? dir = !ea && heroic.ReadMetadata(appName)?.UbisoftGameId is { } id ? Library.UbisoftLibrary.InstallDirOf(id) : null;
         if (dir is not null) WaitForGame(null, dir, TimeSpan.FromMinutes(3));
         return 0;
+    }
+
+    // ------------------------------------------------------------------ GOG
+
+    /// <summary>
+    /// GOG games. Installed: started through Heroic like an Epic game. Not installed: Heroic installs it (gogdl, its
+    /// GOG downloader, needs Heroic around it to finish an install), so Heroic opens on its "install it?" question and
+    /// this window waits until Heroic lists the game as installed. Then, as after an Epic install, it offers to put
+    /// the game in "Installed" right away.
+    /// </summary>
+    private static int PlayGog(HeroicInstall heroic, string gogId, string heroicUrl)
+    {
+        if (GogInstalled(heroic).TryGetValue(gogId, out var dir)) return LaunchAndWait(heroic, heroicUrl, dir);
+
+        var title = GogTitleFor(heroic, gogId);
+        Console.Title = $"Installing {title}";
+        Console.WriteLine($"{title} is not installed yet. Heroic installs GOG games: it opens now and asks whether to install it.");
+        Console.WriteLine("  1. Choose Yes. (If you don't see Heroic, open it from its icon in the system tray, next to the clock.)");
+        Console.WriteLine("  2. In Heroic's install window, choose the folder and press Install.");
+        Console.WriteLine("  3. Heroic shows the download. Leave this window open: it notices when the game is installed.");
+        Console.WriteLine();
+        Console.WriteLine($"You can also close this window: your next sync then puts {title} in your \"{SyncOptions.InstalledCollectionName}\" collection.");
+        if (!OpenInHeroic(heroic, heroicUrl))
+        {
+            Pause();
+            return 1;
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("Waiting for Heroic to install it...");
+        if (!WaitForGogInstall(() => GogInstalled(heroic).ContainsKey(gogId), IsHeroicRunning, Thread.Sleep, TimeSpan.FromSeconds(3)))
+        {
+            Console.WriteLine($"Heroic was closed before {title} was installed. Press Play in Steam again whenever you want to install it.");
+            Pause();
+            return 1;
+        }
+        dir = GogInstalled(heroic).GetValueOrDefault(gogId, "");
+        Console.WriteLine($"{title} is installed.");
+        if (InstalledCollection.UpdateAfterInstall(title, $"gog:{gogId}", Console.In, Console.Out))
+        {
+            Console.WriteLine();
+            Console.WriteLine($"Close Heroic (also from the system tray), then press Play on {title} in Steam to start it.");
+            Pause();
+            return 0;
+        }
+        Console.WriteLine();
+        Console.WriteLine("Close Heroic first (also from the system tray), so the Steam overlay and controller support attach to the game.");
+        Console.WriteLine("Then press Enter to play now, or close this window to play later from Steam.");
+        Console.ReadLine();
+        return LaunchAndWait(heroic, heroicUrl, dir);
+    }
+
+    /// <summary>
+    /// Opens Heroic on a heroic:// link, with its window (not --no-gui: Heroic doesn't start downloads then). When
+    /// Heroic is already open, it first brings its window up, because Heroic leaves its window as it is for a game link.
+    /// </summary>
+    private static bool OpenInHeroic(HeroicInstall heroic, string heroicUrl)
+    {
+        try
+        {
+            if (IsHeroicRunning())
+            {
+                using (Process.Start(new ProcessStartInfo(heroic.ExePath) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(heroic.ExePath)! }))
+                    Thread.Sleep(1500);
+            }
+            var psi = new ProcessStartInfo(heroic.ExePath) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(heroic.ExePath)! };
+            psi.ArgumentList.Add(heroicUrl);
+            Process.Start(psi)?.Dispose();
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Console.WriteLine($"Could not open Heroic ({heroic.ExePath}): {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="installed"/> says yes (true), or Heroic has been closed for
+    /// <paramref name="closedPolls"/> checks in a row without the game being installed (false).
+    /// </summary>
+    internal static bool WaitForGogInstall(Func<bool> installed, Func<bool> heroicRunning, Action<TimeSpan> sleep, TimeSpan poll,
+        int closedPolls = 5)
+    {
+        int closed = 0;
+        while (true)
+        {
+            if (installed()) return true;
+            if (heroicRunning()) closed = 0;
+            else if (++closed >= closedPolls) return installed();
+            sleep(poll);
+        }
+    }
+
+    /// <summary>Heroic's installed GOG games; empty while the file can't be read (Heroic may be writing it).</summary>
+    private static Dictionary<string, string> GogInstalled(HeroicInstall heroic)
+    {
+        try { return heroic.ReadGogInstalled(); }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(StringComparer.Ordinal); }
+    }
+
+    private static string GogTitleFor(HeroicInstall heroic, string gogId)
+    {
+        try { return heroic.ReadGogLibrary().FirstOrDefault(g => g.AppName == gogId)?.Title ?? gogId; }
+        catch (Exception) { return gogId; }
     }
 
     private static EpicGame? GameInfo(HeroicInstall heroic, string appName)

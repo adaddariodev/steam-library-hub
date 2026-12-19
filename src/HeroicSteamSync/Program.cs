@@ -4,7 +4,7 @@ using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
 
 string Usage = $"""
-HeroicSteamSync {AppInfo.Version} - your games from Epic (via Heroic), Ubisoft Connect and the EA app in Steam.
+HeroicSteamSync {AppInfo.Version} - your games from Epic and GOG (via Heroic), Ubisoft Connect and the EA app in Steam.
 
 Usage:
   HeroicSteamSync [sync] [options]   Add your games to Steam / update them (default command)
@@ -12,12 +12,13 @@ Usage:
   HeroicSteamSync restore [options]  Remove everything this tool added to Steam and this PC (its games,
                                      collections, images, notes and files), and restore Steam as it was
   HeroicSteamSync play <link>        What the Steam shortcuts run: heroic:// (installs the Epic game if
-                                     needed, then starts it), uplay:// or origin2:// links
+                                     needed, or has Heroic install the GOG game, then starts it),
+                                     uplay:// or origin2:// links
 
 When started by hand, sync first asks which launchers to sync (or R to restore Steam instead) and
 whether to skip games you already have on Steam. Pressing Enter keeps your last answer. These options
 answer instead:
-  --sources <list>              epic, ubisoft, ea or all, comma separated (menu choices 3, 1, 2, 4)
+  --sources <list>              epic, gog, ubisoft, ea or all, comma separated (menu choices 3, 4, 1, 2, 5)
   --one-copy                    Only games you don't have on Steam, one copy of each game
   --all-copies                  Every copy from every launcher
   --steam-api-key <key>         Check your whole Steam library (https://steamcommunity.com/dev/apikey);
@@ -31,7 +32,7 @@ Sync options:
                                 (can be repeated). Your dynamic "Installed" collection is always handled.
   --keep-uninstalled-in-installed  Don't touch your "Installed" collection
   --collection <name>           Name of the collection with all Epic games (default "Epic Games")
-  --no-collection               Don't create or update any collection (Epic Games, Ubisoft, EA)
+  --no-collection               Don't create or update any collection (Epic Games, GOG, Ubisoft, EA)
   --no-store-notes              Don't add the "Steam Store" link note to the games
   --no-steam-collection         Don't create or update the "Steam" collection (only your Steam games)
   --no-icons                    Don't set the games' Steam icons
@@ -40,7 +41,7 @@ Sync options:
   --prune                       Remove shortcuts of games no longer in your libraries
   --no-art                      Don't download library images
   --redownload-images           Download all images again (images you changed in Steam are still kept)
-  --direct-heroic               Point Epic shortcuts straight at Heroic (no install from Steam)
+  --direct-heroic               Point Epic and GOG shortcuts straight at Heroic (no install from Steam)
   --user <accountId>            Steam user (folder name under Steam\userdata)
   --steam-path <dir>            Steam folder (default: from the registry)
   --heroic-exe <file>           Heroic.exe (default: found automatically)
@@ -156,7 +157,7 @@ try
             string extra = g.IsApp ? "  (app, not synced)" : g.FromEpic && g.Source != GameSource.Epic ? $"  (Epic, runs in {LibraryGame.LauncherLabel(g.Source)})" : "";
             Console.WriteLine($"{state} {LibraryGame.LauncherLabel(g.Source),-15} {g.Title}  ({g.Key}){extra}");
         }
-        if (heroicForList is null) Console.WriteLine("Heroic isn't installed, so no Epic games are listed.");
+        if (heroicForList is null) Console.WriteLine("Heroic isn't installed, so no Epic or GOG games are listed.");
         Console.WriteLine(summary);
         return 0;
     }
@@ -168,7 +169,7 @@ try
     bool interactive = !noMenu && !Console.IsInputRedirected;
     HashSet<GameSource> sources;
     if (sourcesArg is not null)
-        sources = Menu.ParseSourceList(sourcesArg) ?? throw new ArgumentException("--sources takes epic, ubisoft, ea or all, comma separated.");
+        sources = Menu.ParseSourceList(sourcesArg) ?? throw new ArgumentException("--sources takes epic, gog, ubisoft, ea or all, comma separated.");
     else if (!interactive) sources = settings.Sources;
     else if (Menu.AskSources(settings.Sources, Console.In, Console.Out) is { } picked) sources = picked;
     else return RunRestore(interactive: true); // R: remove everything instead of syncing
