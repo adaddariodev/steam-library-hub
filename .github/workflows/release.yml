@@ -2,7 +2,7 @@ name: Build and release
 
 # Every push to main is built and tested. A GitHub Release with HeroicSteamSync.exe is created
 # only when <Version> in src/HeroicSteamSync/HeroicSteamSync.csproj is new (no tag v<Version> yet),
-# and then only the 2 newest releases are kept. Builds are not stored as Actions artifacts, so they
+# and then only that newest release is kept. Builds are not stored as Actions artifacts, so they
 # never use the account's Actions storage quota. To publish a new version: bump <Version>, push to main.
 
 on:
@@ -91,6 +91,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "second sync exited with $LASTEXITCODE" }
           if (-not ($second -match '0 new, 0 updated, 0 removed')) { throw "second run still found changes" }
 
+          # emulator games: a SNES game, found with a (fake) RetroArch and its snes9x core
+          New-Item -ItemType Directory -Force "$root\ROMs\snes", "$root\Emulators\RetroArch\cores" | Out-Null
+          Set-Content "$root\ROMs\snes\Super Mario World (USA).sfc" 'rom'
+          New-Item -ItemType File "$root\Emulators\RetroArch\retroarch.exe", "$root\Emulators\RetroArch\cores\snes9x_libretro.dll" | Out-Null
+          ./publish/HeroicSteamSync.exe --no-menu --no-pause --no-art --roms "$root\ROMs" --emulators-folder "$root\Emulators" --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic"
+          if ($LASTEXITCODE -ne 0) { throw "emulator sync exited with $LASTEXITCODE" }
+          if (-not (Select-String -Path "$cfg\shortcuts.vdf" -SimpleMatch -Quiet 'play "emulator://snes/')) { throw "emulator game shortcut missing" }
+          if (-not (Select-String -Path "$cfg\cloudstorage\cloud-storage-namespace-1.json" -SimpleMatch -Quiet 'heroicsync-RW11bGF0b3I')) { throw "Emulator collection missing" }
+
       - name: Create release
         if: steps.version.outputs.release == 'true'
         env:
@@ -104,7 +113,7 @@ jobs:
             --title "HeroicSteamSync ${{ steps.version.outputs.version }}" `
             --generate-notes
 
-      # Keep only the 2 newest releases (the one just created and the one before it).
+      # Keep only the newest release (the one just created).
       # Older releases are deleted together with their tags.
       - name: Delete old releases
         if: steps.version.outputs.release == 'true'
@@ -112,11 +121,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $releases = gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json  # at most 100; only 2 are ever kept
-          $old = $releases | Sort-Object { [datetime]$_.created_at } -Descending | Select-Object -Skip 2
+          $releases = gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json  # at most 100; only 1 is ever kept
+          $old = $releases | Sort-Object { [datetime]$_.created_at } -Descending | Select-Object -Skip 1
           foreach ($r in $old) {
             Write-Host "Deleting old release $($r.tag_name) ($($r.created_at))"
             gh release delete $r.tag_name --cleanup-tag --yes
             if ($LASTEXITCODE -ne 0) { throw "Could not delete release $($r.tag_name)" }
           }
-          if (-not $old) { Write-Host "2 or fewer releases: nothing to delete." }
+          if (-not $old) { Write-Host "Only the new release: nothing to delete." }
