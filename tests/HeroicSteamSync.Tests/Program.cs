@@ -1259,6 +1259,7 @@ Test("Collections: the restore deletes the tool's collections and their shelves,
     var c = Collections.Parse(original, 1800000000)!;
     c.SetOwnCollection("Epic Games", new uint[] { 3000000001u, 3000000002u });
     c.SetOwnDynamicCollection("Steam", new uint[] { 3000000001u, 3593710184u });
+    foreach (var name in new[] { "Ubisoft", "EA", "GOG" }) c.FillCollection(name, new uint[] { 3000000002u });
     c.SetExclusions("Installed", new uint[] { 3000000002u }, new uint[] { 3000000002u }, dynamicOnly: true);
     var all = System.Text.Json.Nodes.JsonNode.Parse(c.ToJson())!.AsArray();
     all.Add((System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonNode.Parse(
@@ -1270,7 +1271,7 @@ Test("Collections: the restore deletes the tool's collections and their shelves,
 
     var r = Collections.Parse(prepared, 1800000100)!;
     True(r.OwnCollectionGames().SetEquals(new uint[] { 3000000001u, 3000000002u }), "the games in the tool's own collections");
-    Eq("Epic Games,Steam", string.Join(",", r.DeleteAllOwn()));
+    Eq("Epic Games,Steam,Ubisoft,EA,GOG", string.Join(",", r.DeleteAllOwn()), "every collection the tool made");
     Eq("Hidden,Installed", string.Join(",", r.ForgetGames(new HashSet<uint> { 3000000001u, 3000000002u }).Order(StringComparer.Ordinal)));
     var after = r.ToJson();
     True(CollectionEntry(after, "user-collections.heroicsync-RXBpYyBHYW1lcw").GetProperty("is_deleted").GetBoolean(), "Epic Games deleted, Steam's way");
