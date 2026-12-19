@@ -66,6 +66,8 @@ Before trying a change on your own Steam library, use `--dry-run`, and keep the 
   tool doesn't fully understand, and never kill Steam.
 - **Keep the user's own choices.** Hidden games, custom artwork, their notes and their collections stay as they are.
 - **Re-running is safe.** A second sync with nothing new must change nothing.
+- **Everything can be undone.** The `restore` command removes what the tool added by recognising it; a new launcher
+  or feature must follow [its rules](docs/how-it-works.md#what-the-restore-counts-as-the-tools) or extend it.
 
 ## Releases
 

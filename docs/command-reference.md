@@ -5,6 +5,7 @@
 ```text
 HeroicSteamSync [sync] [options]    add your games to Steam / update them (default)
 HeroicSteamSync list   [options]    show the games of each launcher: [installed] or [ owned ]
+HeroicSteamSync restore [options]   remove everything this tool added to Steam and this PC (Steam as it was)
 HeroicSteamSync play <link>         what the Steam shortcuts run: heroic:// (install if needed, then play),
                                     uplay:// or origin2://
 HeroicSteamSync --help
@@ -36,3 +37,17 @@ HeroicSteamSync --help
 | `--steam-path <dir>` | Steam folder. Default: from the registry (`HKCU\Software\Valve\Steam\SteamPath`), else `C:\Program Files (x86)\Steam` |
 | `--heroic-exe <file>` | Heroic.exe. Default: found from Windows' installed-programs list, then the usual install folders |
 | `--heroic-data <dir>` | Heroic's data folder. Default: `%APPDATA%\heroic` |
+
+| Restore option | Effect |
+|---|---|
+| `--dry-run` | Shows what would be removed; changes nothing |
+| `--yes` | Don't ask before removing. Needed when nobody can answer (a script, redirected input); without it nothing is changed |
+| `--no-backup` | Don't keep the zip of everything changed or deleted (by default it goes to your Documents folder) |
+| `--no-restart-steam` | If Steam is open, stop instead of closing it cleanly and starting it again |
+| `--user <accountId>` | Restore only this Steam user. Default: every Steam user on this PC |
+| `--steam-path <dir>` | Steam folder, as for the sync |
+
+The restore is also choice **R** of the sync menu. What it removes and keeps:
+[user guide](user-guide.md#removing-everything-steam-as-it-was). Exit codes: `0` done (or nothing to remove, or
+you answered no) · `1` not done (no `--yes` without a console, a file that couldn't be written or removed) ·
+`2` Steam is open and `--no-restart-steam` was given · `3` Steam didn't close within 60 seconds.
