@@ -746,6 +746,7 @@ Test("Setup check: ready launchers pass, a missing one is installed on yes, sign
     var states = new Dictionary<GameSource, LauncherState>
     {
         [GameSource.Epic] = LauncherState.Missing, [GameSource.Ubisoft] = LauncherState.Ready, [GameSource.EA] = LauncherState.NoLibrary,
+        [GameSource.Gog] = LauncherState.Ready,
     };
     var installed = new List<string>(); var opened = new List<GameSource>();
     bool Install(LauncherNeeds n) { installed.Add(n.WingetId); states[n.Source] = LauncherState.NoLibrary; return true; }
@@ -769,6 +770,38 @@ Test("Setup check: ready launchers pass, a missing one is installed on yes, sign
         _ => throw new Exception("never installs without asking"), _ => throw new Exception("never opens without asking"), null, report);
     Eq("EA", string.Join(",", noAsk), "without a console: only reports; EA's installed games still synced");
     True(report.ToString().Contains("Heroic Games Launcher: not installed"), report.ToString());
+    True(report.ToString().Contains("Heroic Games Launcher (GOG): not installed. It's needed for your GOG games"), report.ToString());
+});
+
+Test("Setup check: Heroic serves Epic and GOG: installed once, a no skips both, GOG sign-in offered on its own", () =>
+{
+    var heroicState = LauncherState.Missing;
+    bool gogSignedIn = false;
+    LauncherState Check(GameSource g) => heroicState == LauncherState.Missing ? LauncherState.Missing
+        : g == GameSource.Gog ? (gogSignedIn ? LauncherState.Ready : LauncherState.NoLibrary) : LauncherState.Ready;
+    var epicAndGog = new HashSet<GameSource> { GameSource.Epic, GameSource.Gog };
+
+    int asked = 0;
+    var output = new StringWriter();
+    var none = Setup.Ensure(epicAndGog, Check, _ => { asked++; return true; }, _ => { }, new StringReader("n\n"), output);
+    Eq(0, none.Count, "no to installing Heroic: Epic and GOG skipped");
+    Eq(0, asked, "nothing installed");
+    Eq(1, System.Text.RegularExpressions.Regex.Matches(output.ToString(), "Install Heroic Games Launcher now\\?").Count, "asked once, not again for GOG");
+
+    var opened = new List<GameSource>();
+    output = new StringWriter();
+    // yes to installing (for Epic, then ready), yes to opening Heroic for GOG, Enter when signed in
+    var ready = Setup.Ensure(epicAndGog, Check, _ => { heroicState = LauncherState.Ready; return true; },
+        g => { opened.Add(g); gogSignedIn = true; }, new StringReader("y\ny\n\n"), output);
+    True(ready.SetEquals(epicAndGog), string.Join(",", ready));
+    Eq("Gog", string.Join(",", opened));
+    True(output.ToString().Contains("Heroic Games Launcher (GOG): installed, but not signed in to GOG yet"), output.ToString());
+    True(output.ToString().Contains("Open Heroic Games Launcher so you can sign in to GOG?"), output.ToString());
+    True(output.ToString().Contains("then \"GOG\""), "GOG sign-in steps shown");
+
+    gogSignedIn = false;
+    var report = Setup.Ensure(epicAndGog, Check, _ => throw new Exception("no"), _ => throw new Exception("no"), null, new StringWriter());
+    Eq("Epic", string.Join(",", report), "without a console: GOG without a library has nothing to sync");
 });
 
 Test("Setup check: the program of a registered link type", () =>
@@ -901,17 +934,24 @@ Test("Menu: numbers typed in the console", () =>
     Eq("Epic+Ubisoft", S(Menu.ParseSources("1,3")));
     Eq("Epic+Ubisoft", S(Menu.ParseSources("13")));
     Eq("EA", S(Menu.ParseSources("2")));
-    Eq("Epic+Ubisoft+EA", S(Menu.ParseSources("4")));
-    Eq("invalid", S(Menu.ParseSources("5")));
+    Eq("Gog", S(Menu.ParseSources("4")));
+    Eq("Epic+Gog", S(Menu.ParseSources("3 4")));
+    Eq("Epic+Ubisoft+EA+Gog", S(Menu.ParseSources("5")));
+    Eq("invalid", S(Menu.ParseSources("6")));
     Eq("invalid", S(Menu.ParseSources("epic")));
     Eq("Epic+EA", S(Menu.ParseSourceList("epic,ea")));
-    Eq("Epic+Ubisoft+EA", S(Menu.ParseSourceList("all")));
+    Eq("Epic+Ubisoft+EA+Gog", S(Menu.ParseSourceList("all")));
+    Eq("Epic+Gog", S(Menu.ParseSourceList("gog,epic")));
     Eq("invalid", S(Menu.ParseSourceList("steam")));
 
     var current = new HashSet<GameSource> { GameSource.Epic };
     var output = new StringWriter();
     Eq("Epic", S(Menu.AskSources(current, new StringReader("\n"), output)), "Enter keeps the last choice");
-    True(output.ToString().Contains("1. Ubisoft Connect games") && output.ToString().Contains("4. All of them") && output.ToString().Contains("[3]"), output.ToString());
+    True(output.ToString().Contains("1. Ubisoft Connect games") && output.ToString().Contains("4. GOG games (through Heroic)") &&
+         output.ToString().Contains("5. All of them") && output.ToString().Contains("[3]"), output.ToString());
+    var all = new StringWriter();
+    Menu.AskSources(new HashSet<GameSource>(SyncOptions.AllSources), new StringReader("\n"), all);
+    True(all.ToString().Contains("[5]"), all.ToString());
     Eq("EA", S(Menu.AskSources(current, new StringReader("9\n2\n"), new StringWriter())), "wrong answer: asked again");
     Eq("Epic", S(Menu.AskSources(current, new StringReader(""), new StringWriter())), "no input (closed console): last choice");
     True(Menu.AskOneCopy(false, new StringReader("1\n"), new StringWriter()), "1 = one copy");
@@ -929,6 +969,15 @@ Test("Settings: menu choices and the API key are remembered", () =>
     True(back.Sources.SetEquals(new[] { GameSource.Ubisoft, GameSource.Epic }), "sources");
     True(back.OneCopy, "one copy");
     Eq("ABC", back.SteamApiKey);
+
+    // "All of them" stays all of them when GOG arrives: a file from 0.8 listed the three launchers of the time
+    File.WriteAllText(Path.Combine(dir, "settings.json"), """{"sources":["ubisoft","ea","epic"],"oneCopy":false}""");
+    True(Settings.Load(dir).Sources.SetEquals(SyncOptions.AllSources), "0.8's all = all, GOG included");
+    new Settings { Sources = new HashSet<GameSource> { GameSource.Ubisoft, GameSource.EA, GameSource.Epic } }.Save(dir);
+    True(!Settings.Load(dir).Sources.Contains(GameSource.Gog), "the same three picked by hand in 0.9 stay three");
+    new Settings { Sources = new HashSet<GameSource>(SyncOptions.AllSources) }.Save(dir);
+    True(File.ReadAllText(Path.Combine(dir, "settings.json")).Contains("\"all\": true"), "all remembered as all");
+    True(Settings.Load(dir).Sources.SetEquals(SyncOptions.AllSources), "all");
 });
 
 Test("Steam games you have: localconfig.vdf, library folders, Web API", () =>
@@ -1444,6 +1493,10 @@ Test("Menu: emulator games question, the folder window and the console, remember
     True(back.Sources.SetEquals(s.Sources), "sources");
     Eq(dir, back.RomFolders.Single()); Eq(other, back.EmulatorFolders.Single()); Eq("abc", back.SteamGridDbKey);
     True(Menu.ParseSourceList("epic,emulators")!.SetEquals(new[] { GameSource.Epic, GameSource.Emulator }), "--sources emulators");
+    var all = new Settings { Sources = new HashSet<GameSource>(SyncOptions.AllSources) { GameSource.Emulator }, RomFolders = new() { dir } };
+    True(all.AllSources, "all launchers and emulator games: still \"all of them\"");
+    all.Save(state);
+    True(Settings.Load(state).Sources.SetEquals(all.Sources), "\"all\" keeps emulator games on");
 });
 
 TestAsync("End to end: emulator games get shortcuts, SteamGridDB artwork and icons, and the \"Emulator\" collection; a second run changes nothing", async () =>
@@ -1533,6 +1586,204 @@ static byte[] Sfo(params (string Key, string Value)[] fields)
     return head.Concat(index).Concat(keys).Concat(data).ToArray();
 }
 
+// ---------- GOG (through Heroic) ----------
+string GogLibraryJson(params (string id, string title, bool dlc)[] games)
+{
+    var list = games.Select(g => new Dictionary<string, object?>
+    {
+        ["app_name"] = g.id, ["title"] = g.title, ["runner"] = "gog", ["is_installed"] = false,
+        ["install"] = new Dictionary<string, object?> { ["is_dlc"] = g.dlc },
+        ["art_square"] = $"https://images.gog-statics.com/{g.id}_vertical.jpg",
+        ["art_cover"] = $"https://images.gog-statics.com/{g.id}_wide.jpg",
+        ["art_background"] = $"https://images.gog-statics.com/{g.id}_bg.webp",
+        ["art_icon"] = $"https://images.gog-statics.com/{g.id}_icon.jpg",
+    }).ToList();
+    // Heroic's own entry for the Galaxy runtimes, as library.ts writes it
+    list.Insert(0, new Dictionary<string, object?>
+    {
+        ["app_name"] = "gog-redist", ["title"] = "Galaxy Common Redistributables", ["runner"] = "gog", ["is_installed"] = true,
+        ["install"] = new Dictionary<string, object?> { ["is_dlc"] = true },
+        ["art_cover"] = "https://images.gog-statics.com/516af877f6a03199526d1ce5a76358b8f85f6b828764cf46c820f77ae8832fc5.jpg",
+    });
+    return JsonSerializer.Serialize(new Dictionary<string, object> { ["games"] = list });
+}
+const string GogInstalledJson = """{"installed":[{"platform":"windows","executable":"","install_path":"C:\\Games\\GOG\\Cyberpunk 2077","install_size":"70 GiB","is_dlc":false,"version":"2.3","appName":"1423049311","installedDLCs":[],"language":"en-US","versionEtag":"x","buildId":"1"}]}""";
+
+Test("GOG library: Heroic's cache is read; DLC and the Galaxy runtimes left out; installed from gog_store; images", () =>
+{
+    var raw = HeroicInstall.ParseGogLibrary(GogLibraryJson(("1423049311", "Cyberpunk 2077 ", false), ("1207664643", "The Witcher 3: Wild Hunt", false),
+        ("1256837418", "Cyberpunk 2077: Phantom Liberty", true)));
+    Eq(4, raw.Count);
+    True(raw.Single(g => g.AppName == "gog-redist").IsDlc, "Galaxy runtimes count as DLC");
+    var installed = HeroicInstall.ParseGogInstalled(GogInstalledJson);
+    Eq(@"C:\Games\GOG\Cyberpunk 2077", installed["1423049311"]);
+    var games = GogLibrary.FromHeroic(raw, installed);
+    Eq("Cyberpunk 2077,The Witcher 3: Wild Hunt", string.Join(",", games.Select(g => g.Title)), "titles trimmed, no DLC, no runtimes");
+    var cp = games[0];
+    Eq("gog:1423049311", cp.Id);
+    True(cp.IsInstalled && cp.InstallDir == @"C:\Games\GOG\Cyberpunk 2077", "installed, with its folder");
+    True(!games[1].IsInstalled && games[1].InstallDir is null, "Witcher 3 not installed");
+    Eq("heroic://launch?appName=1423049311&runner=gog", cp.LaunchUrl);
+    Eq("https://images.gog-statics.com/1423049311_vertical.jpg", cp.ArtPortrait);
+    Eq("https://images.gog-statics.com/1423049311_wide.jpg", cp.ArtWide);
+    Eq("https://images.gog-statics.com/1423049311_bg.jpg", cp.ArtHero, "background asked as JPEG, not WebP");
+    Eq("https://images.gog-statics.com/1423049311_icon.jpg", cp.ArtIcon);
+    Eq("https://example.com/a.webp", GogLibrary.AsJpeg("https://example.com/a.webp"), "only GOG's image server is asked for another format");
+    Eq(0, HeroicInstall.ParseGogLibrary("{}").Count);
+    Eq(0, HeroicInstall.ParseGogInstalled("""{"installed":{}}""").Count);
+    True(cp.ViaHeroic && !cp.FromEpic, "runs through Heroic, not an Epic game");
+});
+
+Test("Shortcut identity: GOG links (ours and Heroic's own); a GOG Galaxy shortcut is someone else's", () =>
+{
+    Eq("gog:1423049311", ManagedShortcut.IdOf(selfTarget.LaunchOptionsForUrl(LibraryGame.GogUrl("1423049311"))));
+    Eq("gog:1423049311", ManagedShortcut.IdOf("--no-gui \"heroic://launch?appName=1423049311&runner=gog\""), "Heroic's own Add to Steam");
+    Eq("gog:1423049311", ManagedShortcut.IdOf("\"C:\\t\\HeroicSteamSync.dll\" play \"heroic://launch?appName=1423049311&runner=gog\""), "dotnet + dll form");
+    Eq("epic:Curry", ManagedShortcut.IdOf(selfTarget.LaunchOptionsFor("Curry")), "Epic unchanged");
+    Eq(null, ManagedShortcut.IdOf("\"heroic://launch?appName=1423049311&runner=gogx\""), "other runner");
+    Eq(GameSource.Gog, LibraryGame.SourceOfId("gog:1"));
+    Eq(GameSource.Epic, LibraryGame.SourceOfId("epic:Curry"));
+    const string galaxy = "\"C:\\Program Files (x86)\\GOG Galaxy\\GalaxyClient.exe\"";
+    True(ManagedShortcut.IsGogGalaxyShortcutFor(galaxy, "/command=runGame /gameId=1423049311 /path=\"C:\\GOG Games\\Cyberpunk 2077\"", "1423049311"), "BoilR / Playnite");
+    True(ManagedShortcut.IsGogGalaxyShortcutFor("\"explorer.exe\"", "goggalaxy://openGameView/1423049311", "1423049311"), "goggalaxy:// link");
+    True(!ManagedShortcut.IsGogGalaxyShortcutFor(galaxy, "/command=runGame /gameId=14230493119", "1423049311"), "other id");
+});
+
+Test("Plan: GOG games point at the same program as Epic; Heroic's own GOG shortcut is updated, not doubled; prune; names", () =>
+{
+    var sf = ShortcutsFile.CreateEmpty();
+    // Heroic's "Add to Steam" made this one
+    sf.Add(ShortcutsFile.NewEntry("The Witcher 3: Wild Hunt", heroicTarget.Exe, heroicTarget.StartDir, "--no-gui \"heroic://launch?appName=1207664643&runner=gog\"", "", 0));
+    // a GOG game no longer in the library, synced before
+    sf.Add(ShortcutsFile.NewEntry("Gone", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsForUrl(LibraryGame.GogUrl("1")), "", 0));
+    // a shortcut BoilR made to GOG Galaxy
+    sf.Add(ShortcutsFile.NewEntry("Disco Elysium", "\"C:\\GOG Galaxy\\GalaxyClient.exe\"", "", "/command=runGame /gameId=1771589310", "", 0));
+    var gog = GogLibrary.FromHeroic(HeroicInstall.ParseGogLibrary(GogLibraryJson(
+        ("1207664643", "The Witcher 3: Wild Hunt", false), ("1423049311", "Hades", false), ("1771589310", "Disco Elysium", false))),
+        new Dictionary<string, string>());
+    var lib = gog.Concat(Lib(HeroicInstall.ParseLibrary(HeroicLibraryJson(("Min", "Hades", false, false, null))))).ToList();
+    var o = new SyncOptions { Prune = true, UrlTarget = new ShortcutTarget("\"other.exe\"", "\"o\"", "play ") };
+
+    var plan = Sync.Plan(lib, sf, o, selfTarget);
+    Eq("The Witcher 3: Wild Hunt", plan.ToUpdate.Single().Game.Title, "Heroic's shortcut is adopted and retargeted");
+    Eq("Hades,Hades (GOG)", string.Join(",", plan.ToAdd.Select(plan.NameOf).Order(StringComparer.Ordinal)), "the GOG copy gets the store name");
+    Eq("Hades", plan.NameOf(plan.ToAdd.Single(g => g.FromEpic)), "the Epic copy keeps its name");
+    Eq("Gone (no longer in your GOG library)", string.Join(",", plan.ToRemove.Select(r => $"{r.Entry.GetString("AppName")} ({r.Reason})")));
+    True(plan.Skipped.Single().Reason.Contains("via GOG Galaxy"), plan.Skipped.Single().Reason);
+    Eq("GOG", plan.Present.Single().Game.StoreLabel);
+
+    foreach (var (g, e) in plan.ToUpdate) ShortcutsFile.Refresh(e, plan.NameOf(g), selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsForUrl(g.LaunchUrl));
+    Eq(selfTarget.Exe, sf.Entries[0].GetString("Exe"), "GOG games use the Epic target (this tool), not the Ubisoft/EA one");
+    Eq("play \"heroic://launch?appName=1207664643&runner=gog\"", sf.Entries[0].GetString("LaunchOptions"));
+
+    var noGog = Sync.Plan(lib, sf, new SyncOptions { Prune = true, Sources = new HashSet<GameSource> { GameSource.Epic } }, selfTarget);
+    Eq(0, noGog.ToRemove.Count + noGog.ToUpdate.Count, "GOG not picked: its shortcuts stay as they are");
+    Eq(0, Sync.Plan(lib, sf, o, selfTarget, ownedUnknown: new HashSet<GameSource> { GameSource.Gog }).ToRemove.Count, "GOG library unknown: nothing pruned");
+});
+
+TestAsync("Steam id of a GOG game: GOG GamesDB's gog platform first, then the Steam Store search", async () =>
+{
+    var asked = new List<string>();
+    Task<string?> Fake(string url, CancellationToken _)
+    {
+        lock (asked) asked.Add(url);
+        return Task.FromResult<string?>(url.Contains("/platforms/gog/external_releases/1622602219") ? GamesDbAbzu
+            : url.Contains("gamesdb") ? "{}" : """{"items":[{"type":"app","name":"Gwent: The Witcher Card Game","id":1284410}]}""");
+    }
+    using var store = new SteamStore(Directory.CreateTempSubdirectory("hss-").FullName, Fake);
+    var abzu = new LibraryGame(GameSource.Gog, "1622602219", "ABZU", false, null, LibraryGame.GogUrl("1622602219"));
+    Eq(384190u, await store.ResolveAsync(abzu, CancellationToken.None));
+    Eq("https://gamesdb.gog.com/platforms/gog/external_releases/1622602219", asked.Single());
+    var gwent = new LibraryGame(GameSource.Gog, "1971477531", "Gwent: The Witcher Card Game", false, null, LibraryGame.GogUrl("1971477531"));
+    Eq(1284410u, await store.ResolveAsync(gwent, CancellationToken.None), "not linked in GamesDB: exact title on the Steam Store");
+    asked.Clear();
+    Eq(384190u, await store.ResolveAsync(abzu, CancellationToken.None));
+    Eq(0, asked.Count, "remembered");
+});
+
+Test("Icons: Steam's icon first, then GOG's own square icon", () =>
+{
+    var withIcon = new LibraryGame(GameSource.Gog, "1", "A", false, null, LibraryGame.GogUrl("1"), ArtIcon: "https://images.gog-statics.com/i.jpg");
+    var steamIcons = new Dictionary<uint, string[]> { [5] = new[] { "https://steam/icon.jpg" } };
+    Eq("https://steam/icon.jpg,https://images.gog-statics.com/i.jpg",
+        string.Join(",", Sync.IconCandidates(withIcon, new Dictionary<string, uint> { ["gog:1"] = 5 }, steamIcons)));
+    Eq("https://images.gog-statics.com/i.jpg", string.Join(",", Sync.IconCandidates(withIcon, new Dictionary<string, uint>(), steamIcons)), "not on Steam");
+    var epic = Lib(HeroicInstall.ParseLibrary(HeroicLibraryJson(("Curry", "ABZU", false, false, null))))[0];
+    Eq(0, Sync.IconCandidates(epic, new Dictionary<string, uint>(), steamIcons).Length, "nothing to offer");
+});
+
+TestAsync("Images: a GOG game's background is its banner when Steam has none", async () =>
+{
+    var grid = Directory.CreateTempSubdirectory("hss-").FullName;
+    var state = ArtworkState.Load(grid, "1");
+    using var art = new Artwork(grid, state, handler: new FakeImages("https://steam/tall", "https://steam/header", "https://gog/bg.jpg"));
+    var r = await art.RefreshAsync(9, "https://steam/tall", "https://steam/header", "https://steam/logo", CancellationToken.None,
+        "https://steam/hero", "https://gog/tall", "https://gog/wide", "https://gog/bg.jpg");
+    Eq(0, r.Failed);
+    Eq("https://gog/bg.jpg", state.Get("9_hero")!.Value.Source);
+    Eq("builtin:transparent-logo", state.Get("9_logo")!.Value.Source, "no logo: the title text is hidden");
+});
+
+Test("GOG install from Steam: waits for Heroic to list the game; gives up only when Heroic stays closed", () =>
+{
+    int polls = 0;
+    bool Installed() => ++polls >= 4;
+    var sleeps = new List<TimeSpan>();
+    True(Launcher.WaitForGogInstall(Installed, () => true, sleeps.Add, TimeSpan.FromSeconds(3)), "installed while Heroic runs");
+    Eq(3, sleeps.Count);
+    int checks = 0;
+    var running = new Queue<bool>(new[] { true, false, true, false, false, false, false, false });
+    True(!Launcher.WaitForGogInstall(() => { checks++; return false; }, () => running.Dequeue(), _ => { }, TimeSpan.Zero),
+        "Heroic closed for good: stop waiting");
+    Eq(0, running.Count, "a short gap (Heroic restarting) doesn't count");
+    True(Launcher.WaitForGogInstall(() => true, () => false, _ => throw new Exception("no wait"), TimeSpan.Zero), "already installed");
+});
+
+TestAsync("End to end with GOG: shortcuts through this tool, \"GOG\" collection, \"Installed\", second run changes nothing", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var steamRoot = Path.Combine(root, "Steam");
+    var user = new SteamUser("12345678", Path.Combine(steamRoot, "userdata", "12345678"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("collections.json"), user.CollectionsPath);
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    Directory.CreateDirectory(Path.Combine(heroicData, "gog_store"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "gog_library.json"), GogLibraryJson(
+        ("1423049311", "Cyberpunk 2077", false), ("1207664643", "The Witcher 3: Wild Hunt", false), ("1256837418", "Phantom Liberty", true)));
+    File.WriteAllText(Path.Combine(heroicData, "gog_store", "installed.json"), GogInstalledJson);
+    var exe = Path.Combine(root, "heroic-app", "Heroic.exe");
+    Directory.CreateDirectory(Path.GetDirectoryName(exe)!); File.WriteAllText(exe, "");
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    var steam = new SteamInstall(steamRoot);
+    var opts = new SyncOptions
+    {
+        Artwork = false, StoreNotes = false, Target = selfTarget, Sources = new HashSet<GameSource> { GameSource.Gog },
+        StateDir = Path.Combine(root, "state"), SteamRunning = () => false, ScanLaunchers = (_, _) => new(), BackupRoot = Path.Combine(root, "backups"),
+    };
+
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    var sf = ShortcutsFile.Load(user.ShortcutsPath);
+    Eq("Assassins Creed: Valhalla,Cyberpunk 2077,The Witcher 3: Wild Hunt", string.Join(",", sf.Entries.Select(e => e.GetString("AppName"))));
+    var cp = sf.Entries.Single(e => e.GetString("AppName") == "Cyberpunk 2077");
+    Eq(selfTarget.Exe, cp.GetString("Exe"));
+    Eq("play \"heroic://launch?appName=1423049311&runner=gog\"", cp.GetString("LaunchOptions"));
+    uint cpId = ShortcutsFile.ShortIdOf(cp), w3Id = ShortcutsFile.ShortIdOf(sf.Entries.Single(e => e.GetString("AppName") == "The Witcher 3: Wild Hunt"));
+    var coll = File.ReadAllText(user.CollectionsPath);
+    var gogValue = JsonDocument.Parse(CollectionValue(coll, "GOG")).RootElement;
+    Eq($"{Math.Min(cpId, w3Id)},{Math.Max(cpId, w3Id)}", string.Join(",", gogValue.GetProperty("added").EnumerateArray().Select(x => x.GetUInt32())));
+    True(coll.Contains($"\"user-collections.{Collections.KeyFor("GOG")}\""), "the tool's own GOG collection");
+    True(CollectionValue(coll, "Installed").Contains(w3Id.ToString()), "Witcher 3 (not installed) kept out of Installed");
+    True(!CollectionValue(coll, "Installed").Contains(cpId.ToString()), "Cyberpunk 2077 (installed) in Installed");
+    Eq(cpId, InstalledCollection.ShortcutsOf(steam, "gog:1423049311").Single().ShortcutId, "found again after an install from Steam");
+
+    var shortcutsAfter = File.ReadAllBytes(user.ShortcutsPath);
+    Eq(0, await Sync.RunAsync(heroic, steam, user, opts));
+    True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(shortcutsAfter), "second run: shortcuts unchanged");
+    Eq(coll, File.ReadAllText(user.CollectionsPath), "second run: collections unchanged");
+});
+
 // ---------- Restore: remove everything the tool added ----------
 Test("Restore: the tool's shortcuts are recognised; yours, BoilR's and Heroic's own are not", () =>
 {
@@ -1541,6 +1792,9 @@ Test("Restore: the tool's shortcuts are recognised; yours, BoilR's and Heroic's 
     True(Restore.IsOurs(E("Hades", selfTarget.Exe, selfTarget.LaunchOptionsFor("hades")), none, null), "Epic, through the tool");
     True(Restore.IsOurs(E("Far Cry 3", selfTarget.Exe, selfTarget.LaunchOptionsForUrl(LibraryGame.UbisoftUrl("46"))), none, null), "Ubisoft Connect");
     True(Restore.IsOurs(E("Battlefield 4", selfTarget.Exe, selfTarget.LaunchOptionsForUrl(LibraryGame.EaUrl("OFB-EAST:1"))), none, null), "EA app");
+    var witcher = E("The Witcher 3", selfTarget.Exe, selfTarget.LaunchOptionsForUrl(LibraryGame.GogUrl("1207664643")));
+    True(Restore.IsOurs(witcher, none, null), "GOG, through the tool");
+    Eq("GOG", Restore.LauncherOf(witcher), "GOG games are listed with their launcher");
     True(Restore.IsOurs(E("Mario", "\"C:\\Tools\\HeroicSteamSync-0.8.3-win-x64.exe\"", "play \"emulator://snes/D:\\ROMs\\mario.sfc\""), none, null),
         "any game the program starts (a later source too), also with the release's file name");
     True(Restore.IsOurs(E("Hades", "\"C:\\Program Files\\dotnet\\dotnet.exe\"", "\"C:\\src\\HeroicSteamSync.dll\" play \"heroic://launch?appName=hades&runner=legendary\""), none, null), "dotnet + dll");

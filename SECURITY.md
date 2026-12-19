@@ -16,5 +16,6 @@ possible, and you'll be credited in the fix unless you prefer otherwise.
 
 - `%LOCALAPPDATA%\HeroicSteamSync\settings.json` holds your menu answers and, if you gave one, your **Steam Web API
   key in plain text**, readable by your Windows account. Remove it with `--steam-api-key ""`.
-- Your Epic sign-in stays in Heroic's own folder; HeroicSteamSync never reads or stores your Epic credentials.
+- Your Epic and GOG sign-ins stay in Heroic's own folder; HeroicSteamSync never reads or stores your Epic or GOG
+  credentials.
 - The release exe is not code-signed. Download it only from this repository's Releases page.

@@ -8,6 +8,9 @@ namespace HeroicSteamSync;
 public sealed class Settings
 {
     public HashSet<GameSource> Sources { get; set; } = new(SyncOptions.AllSources);
+    /// <summary>"All of them" was picked: launchers added in a later version are synced too. Emulator games don't count:
+    /// they have their own question.</summary>
+    public bool AllSources => Sources.Where(x => x != GameSource.Emulator).ToHashSet().SetEquals(SyncOptions.AllSources);
     public bool OneCopy { get; set; }
     public string? SteamApiKey { get; set; }
     /// <summary>The menu offered the API key once and you pressed Enter: don't ask every time.</summary>
@@ -33,6 +36,14 @@ public sealed class Settings
                 var parsed = arr.Select(x => Menu.ParseSourceName((string?)x)).OfType<GameSource>().ToHashSet();
                 if (parsed.Count > 0) s.Sources = parsed;
             }
+            // "All of them" stays all of them when a launcher is added: "all": true since 0.9; before 0.9 (no "all"
+            // yet), the three launchers of the time were all of them.
+            bool emulators = s.Sources.Contains(GameSource.Emulator);
+            bool all = o["all"] is JsonValue a && a.TryGetValue<bool>(out var allValue)
+                ? allValue
+                : s.Sources.Where(x => x != GameSource.Emulator).ToHashSet().SetEquals(new[] { GameSource.Ubisoft, GameSource.EA, GameSource.Epic });
+            if (all) s.Sources = new HashSet<GameSource>(SyncOptions.AllSources);
+            if (emulators) s.Sources.Add(GameSource.Emulator);
             if (o["oneCopy"] is JsonValue one && one.TryGetValue<bool>(out var b)) s.OneCopy = b;
             if (o["steamApiKey"] is JsonValue k && k.TryGetValue<string>(out var key) && key.Length > 0) s.SteamApiKey = key;
             if (o["steamApiKeyDeclined"] is JsonValue d && d.TryGetValue<bool>(out var dec)) s.SteamApiKeyDeclined = dec;
@@ -58,8 +69,9 @@ public sealed class Settings
             Directory.CreateDirectory(dir);
             var o = new JsonObject
             {
-                ["sources"] = Array(new[] { GameSource.Ubisoft, GameSource.EA, GameSource.Epic, GameSource.Emulator }.Where(Sources.Contains)
+                ["sources"] = Array(SyncOptions.SourceOrder.Append(GameSource.Emulator).Where(Sources.Contains)
                     .Select(LibraryGame.SourceKey)),
+                ["all"] = AllSources,
                 ["oneCopy"] = OneCopy,
                 ["steamApiKey"] = SteamApiKey,
                 ["steamApiKeyDeclined"] = SteamApiKeyDeclined,
@@ -89,7 +101,8 @@ public static class Menu
         output.WriteLine("  1. Ubisoft Connect games");
         output.WriteLine("  2. EA app games");
         output.WriteLine("  3. Epic Games games (through Heroic)");
-        output.WriteLine("  4. All of them");
+        output.WriteLine("  4. GOG games (through Heroic)");
+        output.WriteLine("  5. All of them");
         string def = Numbers(current);
         output.WriteLine();
         output.WriteLine($"  Type one or more numbers (for example 1 3) and press Enter.");
@@ -102,7 +115,7 @@ public static class Menu
             if (string.IsNullOrWhiteSpace(line)) return current;
             if (line.Trim().Equals("R", StringComparison.OrdinalIgnoreCase)) return null;
             if (ParseSources(line) is { } chosen) return chosen;
-            output.WriteLine("  Please type 1, 2, 3 or 4 (several are fine, for example 1 3).");
+            output.WriteLine("  Please type 1, 2, 3, 4 or 5 (several are fine, for example 1 3).");
         }
     }
 
@@ -228,7 +241,7 @@ public static class Menu
         return string.IsNullOrEmpty(line) ? null : line;
     }
 
-    /// <summary>"1 3", "1,3", "13" → Ubisoft + Epic; "4" anywhere → all. Null when it isn't a valid answer.</summary>
+    /// <summary>"1 3", "1,3", "13" → Ubisoft + Epic; "4" → GOG; "5" anywhere → all. Null when it isn't a valid answer.</summary>
     public static HashSet<GameSource>? ParseSources(string line)
     {
         var result = new HashSet<GameSource>();
@@ -239,7 +252,8 @@ public static class Menu
                 case '1': result.Add(GameSource.Ubisoft); break;
                 case '2': result.Add(GameSource.EA); break;
                 case '3': result.Add(GameSource.Epic); break;
-                case '4': result.UnionWith(SyncOptions.AllSources); break;
+                case '4': result.Add(GameSource.Gog); break;
+                case '5': result.UnionWith(SyncOptions.AllSources); break;
                 case ' ' or ',' or ';' or '.' or '\t': break;
                 default: return null;
             }
@@ -247,7 +261,7 @@ public static class Menu
         return result.Count > 0 ? result : null;
     }
 
-    /// <summary>For --sources: "epic,ubisoft", "ea", "all".</summary>
+    /// <summary>For --sources: "epic,ubisoft", "ea", "gog", "all".</summary>
     public static HashSet<GameSource>? ParseSourceList(string value)
     {
         var result = new HashSet<GameSource>();
@@ -265,11 +279,13 @@ public static class Menu
         "epic" or "egs" or "heroic" or "3" => GameSource.Epic,
         "ubisoft" or "uplay" or "ubisoftconnect" or "1" => GameSource.Ubisoft,
         "ea" or "origin" or "eaapp" or "2" => GameSource.EA,
+        "gog" or "goggalaxy" or "galaxy" or "4" => GameSource.Gog,
         "emulator" or "emulators" or "emu" or "roms" => GameSource.Emulator,
         _ => null,
     };
 
     private static string Numbers(IReadOnlySet<GameSource> s) =>
-        s.SetEquals(SyncOptions.AllSources) ? "4"
-            : string.Join(" ", new[] { (GameSource.Ubisoft, "1"), (GameSource.EA, "2"), (GameSource.Epic, "3") }.Where(x => s.Contains(x.Item1)).Select(x => x.Item2));
+        s.SetEquals(SyncOptions.AllSources) ? "5"
+            : string.Join(" ", new[] { (GameSource.Ubisoft, "1"), (GameSource.EA, "2"), (GameSource.Epic, "3"), (GameSource.Gog, "4") }
+                .Where(x => s.Contains(x.Item1)).Select(x => x.Item2));
 }

@@ -7,9 +7,10 @@ using System.Text.RegularExpressions;
 namespace HeroicSteamSync;
 
 /// <summary>
-/// Finds the Steam Store app id of an Epic game.
-/// 1. GOG's public GamesDB, which links store ids across platforms (the lookup Heroic uses):
-///    https://gamesdb.gog.com/platforms/epic/external_releases/&lt;Epic app name&gt; → release with platform_id "steam".
+/// Finds the Steam Store app id of a game.
+/// 1. Epic and GOG games: GOG's public GamesDB, which links store ids across platforms (the lookup Heroic uses):
+///    https://gamesdb.gog.com/platforms/&lt;epic|gog&gt;/external_releases/&lt;Epic app name or GOG id&gt; → release with
+///    platform_id "steam".
 /// 2. Fallback: Steam Store search by title, accepted only on an exact (normalised) title match.
 /// Results are remembered in %LOCALAPPDATA%\HeroicSteamSync\steam-appids.json; "no Steam version" is checked again
 /// after 30 days.
@@ -86,14 +87,20 @@ public sealed partial class SteamStore : IDisposable
     /// <summary>The same HTTP GET the store lookups use (null = no answer), for other Steam requests.</summary>
     public Task<string?> Get(string url, CancellationToken ct) => _get(url, ct);
 
-    /// <summary>The Steam app id of any library game: Epic games through GamesDB, then (all) by exact title.</summary>
+    /// <summary>The Steam app id of any library game: Epic and GOG games through GamesDB, then (all) by exact title.</summary>
     public Task<uint?> ResolveAsync(Library.LibraryGame game, CancellationToken ct) =>
-        game.FromEpic ? ResolveAsync(game.Key, game.Title, ct) : ResolveAsync(null, game.Id, game.Title, ct);
+        game.FromEpic ? ResolveAsync(game.Key, game.Title, ct)
+        : game.Source == Library.GameSource.Gog ? ResolveAsync(("gog", game.Key), game.Id, game.Title, ct)
+        : ResolveAsync(null, game.Id, game.Title, ct);
 
     public Task<uint?> ResolveAsync(string epicAppName, string title, CancellationToken ct) =>
-        ResolveAsync(epicAppName, epicAppName, title, ct);
+        ResolveAsync(("epic", epicAppName), epicAppName, title, ct);
 
-    private async Task<uint?> ResolveAsync(string? epicAppName, string cacheKey, string title, CancellationToken ct)
+    /// <summary>GOG GamesDB's address for a game of another store ("epic" or "gog" and the game's id there).</summary>
+    public static string GamesDbUrl(string platform, string externalId) =>
+        $"https://gamesdb.gog.com/platforms/{platform}/external_releases/{Uri.EscapeDataString(externalId)}";
+
+    private async Task<uint?> ResolveAsync((string Platform, string Id)? gamesDbRelease, string cacheKey, string title, CancellationToken ct)
     {
         lock (_lock)
             if (_cache.TryGetValue(cacheKey, out var hit) && (hit.AppId is not null || DateTime.UtcNow - hit.Checked < RecheckMissing))
@@ -101,9 +108,9 @@ public sealed partial class SteamStore : IDisposable
 
         uint? found = null;
         bool answered = false;
-        if (epicAppName is not null)
+        if (gamesDbRelease is { } release)
         {
-            var gamesDb = await _get($"https://gamesdb.gog.com/platforms/epic/external_releases/{Uri.EscapeDataString(epicAppName)}", ct);
+            var gamesDb = await _get(GamesDbUrl(release.Platform, release.Id), ct);
             if (gamesDb is not null) { answered = true; found = FromGamesDb(gamesDb); }
         }
         if (found is null)

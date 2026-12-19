@@ -41,8 +41,8 @@ public sealed class RestoreOptions
 }
 
 /// <summary>
-/// The "restore": takes out of Steam and off this PC everything the tool ever added, from any launcher (Epic, Ubisoft
-/// Connect, EA app and any source added later), and leaves the rest of Steam as it is:
+/// The "restore": takes out of Steam and off this PC everything the tool ever added, from any launcher (Epic, GOG,
+/// Ubisoft Connect, EA app and any source added later), and leaves the rest of Steam as it is:
 /// <list type="bullet">
 /// <item>the tool's shortcuts (every shortcut that runs this program, plus the Heroic-format ones the tool kept
 /// images for); shortcuts you or other tools made stay, byte for byte;</item>
