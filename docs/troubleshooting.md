@@ -26,6 +26,8 @@
 | A refunded EA game is still added | Delete `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json`, open the EA app, then sync |
 | Play on a Ubisoft Connect / EA app game does nothing | Make sure that launcher is installed and you're signed in to it |
 | `--one-copy` removed a shortcut you wanted | Run with `--all-copies` (or answer 2), or restore it from the backup |
+| You want Steam back as it was, without the tool's games | Run `HeroicSteamSync.exe restore` (or type R in the menu); [what it removes](user-guide.md#removing-everything-steam-as-it-was) |
+| You want the games back after a restore | Run the sync again, or put back the files from the backup zip in Documents ("How to undo.txt" inside) |
 
 ---
 

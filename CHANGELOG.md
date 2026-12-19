@@ -7,6 +7,14 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+### Added
+- **Restore Steam as it was.** Type R at the first menu question, or run `HeroicSteamSync.exe restore`, to remove
+  everything the tool added, for every launcher and every Steam account on this PC: its games, its collections (and
+  its games in your own ones, which stay, such as Installed), their images and icons, its "Steam Store" notes, and its folder
+  in `%LOCALAPPDATA%\HeroicSteamSync` (settings, records, the log and the sync backups). Your own non-Steam games,
+  collections and notes stay, and so do the launchers and installed games. It shows what it found and asks first;
+  a zip in Documents keeps every file it changes or deletes. Options: `--dry-run`, `--yes`, `--no-backup`.
+
 ## [0.8.3] - 2026-12-18
 
 ### Added
