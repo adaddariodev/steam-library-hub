@@ -146,6 +146,75 @@ public sealed class Collections
         string fullKey = $"user-collections.{KeyFor(name)}";
         int index = IndexOfKey(fullKey);
         if (index < 0 || ReadValue(index) is null) return; // absent or already deleted
+        MarkDeleted(index, fullKey);
+    }
+
+    /// <summary>
+    /// For the restore: deletes every collection the tool made, whatever its name or the version that made it, and
+    /// every library shelf ("showcase") that shows one of them, the way Steam records a deletion. Returns the names
+    /// of the deleted collections.
+    /// </summary>
+    public List<string> DeleteAllOwn()
+    {
+        var names = new List<string>();
+        for (int i = 0; i < _all.Count; i++)
+        {
+            if ((string?)(_all[i] as JsonArray)?[0] is not { } key || ReadValue(i) is not { } value) continue;
+            if (key.StartsWith($"user-collections.{KeyTag}-", StringComparison.Ordinal))
+            {
+                names.Add((string?)value["name"] ?? key);
+                MarkDeleted(i, key);
+            }
+            else if (key.StartsWith("showcases.", StringComparison.Ordinal) &&
+                     ((string?)value["strCollectionId"])?.StartsWith($"{KeyTag}-", StringComparison.Ordinal) == true)
+                MarkDeleted(i, key);
+        }
+        return names;
+    }
+
+    /// <summary>The games listed in the tool's own normal (not dynamic) collections.</summary>
+    public HashSet<uint> OwnCollectionGames()
+    {
+        var ids = new HashSet<uint>();
+        for (int i = 0; i < _all.Count; i++)
+            if ((string?)(_all[i] as JsonArray)?[0] is { } key && key.StartsWith($"user-collections.{KeyTag}-", StringComparison.Ordinal) &&
+                ReadValue(i) is { } value && value["filterSpec"] is null)
+                ids.UnionWith(ListOf(value["added"]));
+        return ids;
+    }
+
+    /// <summary>
+    /// For the restore: takes these games out of every collection of yours (Favorites and Hidden included), from
+    /// both its game list ("added") and its "remove from this collection" list ("removed"). Everything else in each
+    /// collection stays as it is, and collections without these games aren't rewritten. Returns the names of the
+    /// changed collections.
+    /// </summary>
+    public List<string> ForgetGames(IReadOnlySet<uint> ids)
+    {
+        var names = new List<string>();
+        if (ids.Count == 0) return names;
+        bool Ours(JsonNode? n) => n is JsonValue v && v.TryGetValue<uint>(out var x) && ids.Contains(x);
+        for (int i = 0; i < _all.Count; i++)
+        {
+            if ((string?)(_all[i] as JsonArray)?[0] is not { } key || !key.StartsWith("user-collections.", StringComparison.Ordinal) ||
+                key.StartsWith($"user-collections.{KeyTag}-", StringComparison.Ordinal)) continue;
+            if (ReadValue(i) is not { } value) continue;
+            bool changed = false;
+            foreach (var list in new[] { "added", "removed" })
+            {
+                if (value[list] is not JsonArray a || !a.Any(Ours)) continue;
+                value[list] = new JsonArray(a.Where(n => !Ours(n)).Select(n => n?.DeepClone()).ToArray());
+                changed = true;
+            }
+            if (!changed) continue;
+            UpdateValue(i, value);
+            names.Add((string?)value["name"] ?? key);
+        }
+        return names;
+    }
+
+    private void MarkDeleted(int index, string fullKey)
+    {
         var entry = new JsonObject
         {
             ["key"] = fullKey,

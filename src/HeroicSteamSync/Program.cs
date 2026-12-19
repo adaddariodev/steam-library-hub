@@ -9,12 +9,15 @@ HeroicSteamSync {AppInfo.Version} - your games from Epic and GOG (via Heroic), U
 Usage:
   HeroicSteamSync [sync] [options]   Add your games to Steam / update them (default command)
   HeroicSteamSync list   [options]   Show the games found in each launcher
+  HeroicSteamSync restore [options]  Remove everything this tool added to Steam and this PC (its games,
+                                     collections, images, notes and files), and restore Steam as it was
   HeroicSteamSync play <link>        What the Steam shortcuts run: heroic:// (installs the Epic game if
                                      needed, or has Heroic install the GOG game, then starts it),
                                      uplay:// or origin2:// links
 
-When started by hand, sync first asks which launchers to sync and whether to skip games you already
-have on Steam. Pressing Enter keeps your last answer. These options answer instead:
+When started by hand, sync first asks which launchers to sync (or R to restore Steam instead) and
+whether to skip games you already have on Steam. Pressing Enter keeps your last answer. These options
+answer instead:
   --sources <list>              epic, gog, ubisoft, ea or all, comma separated (menu choices 3, 4, 1, 2, 5)
   --one-copy                    Only games you don't have on Steam, one copy of each game
   --all-copies                  Every copy from every launcher
@@ -44,6 +47,11 @@ Sync options:
   --heroic-exe <file>           Heroic.exe (default: found automatically)
   --heroic-data <dir>           Heroic data folder (default: %APPDATA%\heroic)
 
+Restore options (also --dry-run, --no-restart-steam, --user, --steam-path):
+  --yes                         Don't ask before removing (needed when nobody can answer, e.g. a script)
+  --no-backup                   Don't keep a zip of what is removed (by default it goes to Documents)
+  Without --user, every Steam account on this PC is restored.
+
 Shortcuts point at this program, so keep it in a fixed folder and run the sync again if you move it.
 """;
 
@@ -63,13 +71,14 @@ string? Value(string name)
 }
 
 bool noPause = argsList.Remove("--no-pause");
-using var log = command == "sync" ? ConsoleLog.Start() : null;
+var log = command == "sync" ? ConsoleLog.Start() : null;
 int exitCode = await RunAsync();
-if (command is "sync" or "list" && !noPause && ConsoleLog.StartedByDoubleClick())
+if (command is "sync" or "list" or "restore" && !noPause && ConsoleLog.StartedByDoubleClick())
 {
     Console.WriteLine(log is null ? "\nPress Enter to close." : $"\nLog saved to {log.Path}. Press Enter to close.");
     Console.ReadLine();
 }
+log?.Dispose();
 return exitCode;
 
 async Task<int> RunAsync()
@@ -104,6 +113,19 @@ try
     string? steamPath = Value("--steam-path");
     string? heroicExe = Value("--heroic-exe");
     string? heroicData = Value("--heroic-data");
+    bool yes = Flag("--yes");
+    bool noBackup = Flag("--no-backup");
+
+    // The restore deletes the tool's folder, the sync log included: no log for it.
+    int RunRestore(bool interactive)
+    {
+        log?.Dispose();
+        log = null;
+        var steam = SteamInstall.Locate(steamPath);
+        var users = user is null ? steam.Users() : new List<SteamUser> { steam.SelectUser(user) };
+        var options = new RestoreOptions { DryRun = dryRun, Yes = yes, RestartSteam = !noRestart, Backup = !noBackup };
+        return Restore.Run(steam, users, options, interactive ? Console.In : null);
+    }
 
     HeroicInstall? TryHeroic(bool required)
     {
@@ -120,6 +142,8 @@ try
     }
 
     if (argsList.Count > 0) { Console.Error.WriteLine($"Unknown argument(s): {string.Join(" ", argsList)}\n\n{Usage}"); return 1; }
+
+    if (command == "restore") return RunRestore(interactive: !Console.IsInputRedirected);
 
     if (command == "list")
     {
@@ -146,7 +170,9 @@ try
     HashSet<GameSource> sources;
     if (sourcesArg is not null)
         sources = Menu.ParseSourceList(sourcesArg) ?? throw new ArgumentException("--sources takes epic, gog, ubisoft, ea or all, comma separated.");
-    else sources = interactive ? Menu.AskSources(settings.Sources, Console.In, Console.Out) : settings.Sources;
+    else if (!interactive) sources = settings.Sources;
+    else if (Menu.AskSources(settings.Sources, Console.In, Console.Out) is { } picked) sources = picked;
+    else return RunRestore(interactive: true); // R: remove everything instead of syncing
     bool oneCopy = oneCopyFlag ? true
         : allCopiesFlag ? false
         : interactive ? Menu.AskOneCopy(settings.OneCopy, Console.In, Console.Out) : settings.OneCopy;

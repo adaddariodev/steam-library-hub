@@ -81,6 +81,10 @@ change; it adds what's new and keeps everything up to date.
 - ♻️ **Safe to re-run:** every sync is a full sync that only writes what's out of date. Steam is closed cleanly and
   started again, the game list is backed up before every change, and your own changes (hidden games, artwork or
   icons you replaced, your own notes) are kept. `--dry-run` shows what would change without changing anything.
+- 🧹 **Undo everything:** type **R** in the menu (or run `HeroicSteamSync.exe restore`) to take out of Steam every
+  game, collection, image and note the tool added, for every launcher, and delete its own files from your PC.
+  Your own games, collections and notes stay, and a zip in Documents keeps what was removed
+  ([details](docs/user-guide.md#removing-everything-steam-as-it-was)).
 
 ## What you need
 
@@ -196,7 +200,7 @@ stays the same, the Steam shortcuts keep working without a new sync.
 
 | Guide | What's inside |
 |---|---|
-| [User guide](docs/user-guide.md) | Running the sync, the menu, GOG, Ubisoft Connect and EA app, installing and playing from Steam, collections, Steam Store notes |
+| [User guide](docs/user-guide.md) | Running the sync, the menu, GOG, Ubisoft Connect and EA app, installing and playing from Steam, collections, Steam Store notes, removing everything |
 | [Command reference](docs/command-reference.md) | Every command and option |
 | [How it works](docs/how-it-works.md) | The sync step by step, what a shortcut contains, the source layout, what it changes on your PC and how to undo it |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and the known limits |

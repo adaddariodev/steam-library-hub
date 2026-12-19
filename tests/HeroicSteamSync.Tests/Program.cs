@@ -1478,6 +1478,278 @@ TestAsync("End to end with GOG: shortcuts through this tool, \"GOG\" collection,
     Eq(coll, File.ReadAllText(user.CollectionsPath), "second run: collections unchanged");
 });
 
+// ---------- Restore: remove everything the tool added ----------
+Test("Restore: the tool's shortcuts are recognised; yours, BoilR's and Heroic's own are not", () =>
+{
+    var none = new HashSet<uint>();
+    KvNode E(string name, string exe, string launchOptions) => ShortcutsFile.NewEntry(name, exe, "\"d\"", launchOptions, "", 0);
+    True(Restore.IsOurs(E("Hades", selfTarget.Exe, selfTarget.LaunchOptionsFor("hades")), none, null), "Epic, through the tool");
+    True(Restore.IsOurs(E("Far Cry 3", selfTarget.Exe, selfTarget.LaunchOptionsForUrl(LibraryGame.UbisoftUrl("46"))), none, null), "Ubisoft Connect");
+    True(Restore.IsOurs(E("Battlefield 4", selfTarget.Exe, selfTarget.LaunchOptionsForUrl(LibraryGame.EaUrl("OFB-EAST:1"))), none, null), "EA app");
+    var witcher = E("The Witcher 3", selfTarget.Exe, selfTarget.LaunchOptionsForUrl(LibraryGame.GogUrl("1207664643")));
+    True(Restore.IsOurs(witcher, none, null), "GOG, through the tool");
+    Eq("GOG", Restore.LauncherOf(witcher), "GOG games are listed with their launcher");
+    True(Restore.IsOurs(E("Mario", "\"C:\\Tools\\HeroicSteamSync-0.8.3-win-x64.exe\"", "play \"emulator://snes/D:\\ROMs\\mario.sfc\""), none, null),
+        "any game the program starts (a later source too), also with the release's file name");
+    True(Restore.IsOurs(E("Hades", "\"C:\\Program Files\\dotnet\\dotnet.exe\"", "\"C:\\src\\HeroicSteamSync.dll\" play \"heroic://launch?appName=hades&runner=legendary\""), none, null), "dotnet + dll");
+    True(Restore.IsOurs(E("Hades", "\"D:\\slh.exe\"", "play \"x\""), none, "D:\\slh.exe"), "the running program, renamed");
+    var heroicOwn = E("Control", $"\"{HeroicExe}\"", HeroicInstall.LaunchOptionsFor("control"));
+    True(!Restore.IsOurs(heroicOwn, none, null), "Heroic's own Add to Steam shortcut is Heroic's");
+    True(Restore.IsOurs(heroicOwn, new HashSet<uint> { ShortcutsFile.ShortIdOf(heroicOwn) }, null), "...unless the tool synced it (--direct-heroic: it kept its images)");
+    True(!Restore.IsOurs(E("Assassins Creed: Valhalla", $"\"{ValhallaDir}\\ACValhalla.exe\"", ""), none, null), "your own shortcut");
+    True(!Restore.IsOurs(E("Far Cry 3", "\"C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\upc.exe\"", "uplay://launch/46/0"), none, null), "BoilR's Ubisoft Connect shortcut");
+    True(!Restore.IsOurs(E("Tool", "\"C:\\dotnet\\dotnet.exe\"", "other.dll"), none, null), "another dotnet program");
+    Eq("Ubisoft Connect", Restore.LauncherOf(E("Far Cry 3", selfTarget.Exe, selfTarget.LaunchOptionsForUrl(LibraryGame.UbisoftUrl("46")))));
+    Eq("Epic Games", Restore.LauncherOf(E("Hades", selfTarget.Exe, selfTarget.LaunchOptionsFor("hades"))));
+});
+
+Test("Collections: the restore deletes the tool's collections and their shelves, and takes its games out of yours", () =>
+{
+    var original = File.ReadAllText(Fixture("collections.json"));
+    var c = Collections.Parse(original, 1800000000)!;
+    c.SetOwnCollection("Epic Games", new uint[] { 3000000001u, 3000000002u });
+    c.SetOwnDynamicCollection("Steam", new uint[] { 3000000001u, 3593710184u });
+    foreach (var name in new[] { "Ubisoft", "EA", "GOG" }) c.FillCollection(name, new uint[] { 3000000002u });
+    c.SetExclusions("Installed", new uint[] { 3000000002u }, new uint[] { 3000000002u }, dynamicOnly: true);
+    var all = System.Text.Json.Nodes.JsonNode.Parse(c.ToJson())!.AsArray();
+    all.Add((System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonNode.Parse(
+        """["showcases.1800000000000",{"key":"showcases.1800000000000","timestamp":1800000000,"value":"{\"nShowcaseId\":1800000000000,\"strCollectionId\":\"heroicsync-RXBpYyBHYW1lcw\",\"eSortBy\":1}","version":"2400"}]""")!);
+    // You hid one of the tool's games.
+    var prepared = all.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+        .Replace("""\"name\":\"Hidden\",\"added\":[70,""", """\"name\":\"Hidden\",\"added\":[70,3000000001,""");
+    True(CollectionValue(prepared, "Hidden").Contains("3000000001"), "fixture: a hidden game of the tool's");
+
+    var r = Collections.Parse(prepared, 1800000100)!;
+    True(r.OwnCollectionGames().SetEquals(new uint[] { 3000000001u, 3000000002u }), "the games in the tool's own collections");
+    Eq("Epic Games,Steam,Ubisoft,EA,GOG", string.Join(",", r.DeleteAllOwn()), "every collection the tool made");
+    Eq("Hidden,Installed", string.Join(",", r.ForgetGames(new HashSet<uint> { 3000000001u, 3000000002u }).Order(StringComparer.Ordinal)));
+    var after = r.ToJson();
+    True(CollectionEntry(after, "user-collections.heroicsync-RXBpYyBHYW1lcw").GetProperty("is_deleted").GetBoolean(), "Epic Games deleted, Steam's way");
+    True(CollectionEntry(after, "user-collections.heroicsync-U3RlYW0").GetProperty("is_deleted").GetBoolean(), "Steam deleted");
+    True(CollectionEntry(after, "showcases.1800000000000").GetProperty("is_deleted").GetBoolean(), "the shelf showing Epic Games deleted");
+
+    using var a = JsonDocument.Parse(original);
+    using var b = JsonDocument.Parse(after);
+    var byKey = b.RootElement.EnumerateArray().ToDictionary(x => x[0].GetString()!, x => x[1]);
+    foreach (var item in a.RootElement.EnumerateArray())
+    {
+        var key = item[0].GetString()!;
+        if (key is "user-collections.hidden" or "user-collections.uc-CBfMs2jZAet6")
+        {
+            var was = JsonDocument.Parse(item[1].GetProperty("value").GetString()!).RootElement;
+            var now = JsonDocument.Parse(byKey[key].GetProperty("value").GetString()!).RootElement;
+            foreach (var list in new[] { "added", "removed" })
+                Eq(was.GetProperty(list).GetRawText(), now.GetProperty(list).GetRawText(), $"{key} {list}: as it was");
+            continue;
+        }
+        Eq(item[1].GetRawText(), byKey[key].GetRawText(), $"{key} untouched");
+    }
+    var again = Collections.Parse(after, 1800000200)!;
+    again.DeleteAllOwn();
+    again.ForgetGames(new HashSet<uint> { 3000000001u, 3000000002u });
+    True(!again.Changed, "a second restore changes nothing");
+});
+
+Test("Steam notes: the restore removes only the tool's note", () =>
+{
+    const string mine = """{"notes":[{"id":"mine","title":"Tips","content":"[p]dive[/p]","ordinal":0}],"shortcut_name":"Fall Guys"}""";
+    True(SteamNotes.Apply(mine, 1097150u, 1800000000, out var both, "Fall Guys") == SteamNotes.Result.Write, "fixture");
+    Eq(SteamNotes.Removal.Rewrite, SteamNotes.RemoveOurNote(both!, out var back));
+    Eq(mine, back, "your note stays, as it was");
+    SteamNotes.Apply(null, 1145360u, 1800000000, out var onlyOurs, "Hades");
+    Eq(SteamNotes.Removal.DeleteFile, SteamNotes.RemoveOurNote(onlyOurs!, out _), "only the tool's note: the file goes");
+    Eq(SteamNotes.Removal.NoteNotThere, SteamNotes.RemoveOurNote(mine, out _), "your own notes file");
+    Eq(SteamNotes.Removal.NoteNotThere, SteamNotes.RemoveOurNote("not json", out _), "unknown format: left alone");
+});
+
+Test("Menu: R starts the restore instead of a sync", () =>
+{
+    var output = new StringWriter();
+    True(Menu.AskSources(new HashSet<GameSource> { GameSource.Epic }, new StringReader("r\n"), output) is null, "R = restore");
+    True(output.ToString().Contains("type R to remove everything this tool added"), output.ToString());
+    Eq("Epic", string.Join("+", Menu.AskSources(new HashSet<GameSource> { GameSource.Epic }, new StringReader("\n"), new StringWriter())!),
+        "Enter keeps the last launchers, never the restore");
+});
+
+TestAsync("Restore end to end: Steam is as before the first sync, your own things stay, one zip holds everything removed", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var steamRoot = Path.Combine(root, "Steam");
+    var user = new SteamUser("1", Path.Combine(steamRoot, "userdata", "1"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    var state = Path.Combine(root, "HeroicSteamSync");
+    var docs = Path.Combine(root, "Documents");
+
+    // Before the first sync: your Valhalla shortcut, and two made by Heroic's own "Add to Steam".
+    string heroicQ = $"\"{HeroicExe}\"";
+    var start = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
+    start.Add(ShortcutsFile.NewEntry("Alan Wake", heroicQ, "\"dir\"", HeroicInstall.LaunchOptionsFor("alanwake"), "", 0));
+    start.Add(ShortcutsFile.NewEntry("Celeste", heroicQ, "\"dir\"", HeroicInstall.LaunchOptionsFor("celeste"), "", 0));
+    File.WriteAllBytes(user.ShortcutsPath, start.Serialize());
+    File.Copy(Fixture("collections.json"), user.CollectionsPath);
+    var collectionsBefore = File.ReadAllText(user.CollectionsPath);
+
+    // A sync of Epic (through Heroic), Ubisoft Connect and the EA app.
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
+        ("fallguys", "Fall Guys", false, false, null), ("hades", "Hades", false, false, null)));
+    var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    Directory.CreateDirectory(heroic.LegendaryConfigDir);
+    File.WriteAllText(heroic.InstalledJsonPath, "{\"hades\": {\"app_name\": \"hades\", \"install_path\": \"C:\\\\Games\\\\Hades\", \"executable\": \"Hades.exe\"}}");
+    var lib = new List<LibraryGame>
+    {
+        Ubi("13504", "Assassin's Creed Valhalla", ValhallaDir),
+        new(GameSource.Ubisoft, "46", "Far Cry 3", false, null, LibraryGame.UbisoftUrl("46")),
+        new(GameSource.EA, "OFB-EAST:1", "Battlefield 4", false, null, LibraryGame.EaUrl("OFB-EAST:1")),
+    };
+    var steam = new SteamInstall(steamRoot);
+    Eq(0, await Sync.RunAsync(heroic, steam, user, new SyncOptions
+    {
+        Artwork = false, StoreNotes = false, Target = selfTarget, SteamRunning = () => false,
+        StateDir = state, BackupRoot = Path.Combine(state, "backups"),
+        ScanLaunchers = (s, _) => lib.Where(g => s.Contains(g.Source)).ToList(),
+    }));
+    var synced = ShortcutsFile.Load(user.ShortcutsPath);
+    uint IdOf(string name) => ShortcutsFile.ShortIdOf(synced.Entries.First(e => e.GetString("AppName") == name));
+    var ours = synced.Entries.Where(e => Restore.RunsTool(e.GetString("Exe"), "", null)).Select(e => e.GetString("AppName")).Order(StringComparer.Ordinal).ToList();
+    Eq("Battlefield 4,Fall Guys,Far Cry 3,Hades", string.Join(",", ours), "the sync added four games");
+    True(CollectionValue(File.ReadAllText(user.CollectionsPath), "Installed").Contains(IdOf("Fall Guys").ToString()), "and kept the not-installed ones out of Installed");
+
+    // What syncs with images and notes leave besides: images (recorded), Steam's logo position, an interrupted
+    // download, the image of a game pruned earlier (and its old exclusion in Installed), your own images and notes.
+    const uint valhalla = 3593710184u, prunedEarlier = 4000000001u;
+    uint celeste = IdOf("Celeste"); // Heroic's shortcut, taken over with --direct-heroic: the tool kept its images
+    var art = ArtworkState.Load(state, "1");
+    Directory.CreateDirectory(user.GridDir);
+    void Img(string name) => File.WriteAllBytes(Path.Combine(user.GridDir, name), new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 });
+    foreach (var id in ours.Select(IdOf).Append(celeste))
+    {
+        foreach (var slot in new[] { "p.jpg", ".jpg", "_hero.jpg", "_logo.png", "_icon.jpg" }) Img($"{id}{slot}");
+        art.Set($"{id}p", "AB", "https://example.com/tall.jpg");
+    }
+    Img($"{IdOf("Hades")}.json");
+    Img($"{IdOf("Hades")}_hero.jpg.tmp");
+    Img($"{prunedEarlier}_hero.jpg");
+    art.Set($"{prunedEarlier}_hero", "CD", "https://example.com/wide.jpg");
+    art.Save();
+    Img($"{valhalla}p.png");
+    Img("1234567p.png");
+    var old = Collections.Parse(File.ReadAllText(user.CollectionsPath), 1800000000)!;
+    old.SetExclusions("Installed", new uint[] { prunedEarlier }, new uint[] { prunedEarlier }, dynamicOnly: true);
+    File.WriteAllText(user.CollectionsPath, old.ToJson());
+
+    Directory.CreateDirectory(user.NotesDir);
+    string NotesPath(string name) => Path.Combine(user.NotesDir, SteamNotes.FileName(name));
+    SteamNotes.Apply(null, 1145360u, 1800000000, out var hadesNotes, "Hades");
+    File.WriteAllText(NotesPath("Hades"), hadesNotes);
+    const string myNote = """{"notes":[{"id":"mine","title":"Tips","content":"[p]dive[/p]","ordinal":0}],"shortcut_name":"Fall Guys"}""";
+    SteamNotes.Apply(myNote, 1097150u, 1800000000, out var fallNotes, "Fall Guys");
+    File.WriteAllText(NotesPath("Fall Guys"), fallNotes);
+    const string valhallaNote = """{"notes":[{"id":"x","title":"Mine","content":"[p]ok[/p]","ordinal":0}],"shortcut_name":"Assassins Creed: Valhalla"}""";
+    File.WriteAllText(NotesPath("Assassins Creed: Valhalla"), valhallaNote);
+
+    File.WriteAllText(Path.Combine(state, "settings.json"), "{\"sources\":[\"epic\"]}");
+    File.WriteAllText(Path.Combine(state, "last-sync.log"), "log");
+    File.WriteAllText(Path.Combine(state, "emulators.json"), "{}"); // a later source's file
+    File.WriteAllText(Path.Combine(state, "HeroicSteamSync.exe"), "the program");
+    Eq(1, Directory.GetDirectories(Path.Combine(state, "backups")).Length, "the sync made a backup");
+
+    var beforeRestore = File.ReadAllBytes(user.ShortcutsPath);
+    var o = new RestoreOptions { Yes = true, StateDir = state, BackupDir = docs, SelfExe = null, SteamRunning = () => false };
+    Eq(0, Restore.Run(steam, steam.Users(), o, null));
+
+    // Steam's game list: as before the first sync, without the Heroic shortcut the tool took over.
+    var expected = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
+    expected.Add(ShortcutsFile.NewEntry("Alan Wake", heroicQ, "\"dir\"", HeroicInstall.LaunchOptionsFor("alanwake"), "", 0));
+    True(File.ReadAllBytes(user.ShortcutsPath).AsSpan().SequenceEqual(expected.Serialize()), "shortcuts.vdf: your Valhalla and Heroic's own Alan Wake, byte for byte");
+
+    // Collections: every entry of yours as before; the tool's are deleted, Steam's way.
+    using (var a = JsonDocument.Parse(collectionsBefore))
+    using (var b = JsonDocument.Parse(File.ReadAllText(user.CollectionsPath)))
+    {
+        var byKey = b.RootElement.EnumerateArray().ToDictionary(x => x[0].GetString()!, x => x[1]);
+        foreach (var item in a.RootElement.EnumerateArray())
+        {
+            var key = item[0].GetString()!;
+            if (key == "user-collections.uc-CBfMs2jZAet6") // Installed: the syncs changed its lists; they are back as they were
+            {
+                True(!byKey[key].TryGetProperty("is_deleted", out _), "your Installed collection stays");
+                Eq("Installed", JsonDocument.Parse(byKey[key].GetProperty("value").GetString()!).RootElement.GetProperty("name").GetString());
+                var was = JsonDocument.Parse(item[1].GetProperty("value").GetString()!).RootElement;
+                var now = JsonDocument.Parse(byKey[key].GetProperty("value").GetString()!).RootElement;
+                foreach (var list in new[] { "added", "removed", "filterSpec" })
+                    Eq(was.GetProperty(list).GetRawText(), now.GetProperty(list).GetRawText(), $"Installed {list}");
+                continue;
+            }
+            Eq(item[1].GetRawText(), byKey[key].GetRawText(), $"{key} untouched");
+        }
+        var added = byKey.Keys.Except(a.RootElement.EnumerateArray().Select(x => x[0].GetString()!)).ToList();
+        Eq(4, added.Count, "Epic Games, Ubisoft, EA and Steam were made by the sync");
+        True(added.All(k => k.StartsWith("user-collections.heroicsync-") && byKey[k].GetProperty("is_deleted").GetBoolean()), "and are deleted now");
+    }
+
+    Eq($"1234567p.png,{valhalla}p.png", string.Join(",", Directory.GetFiles(user.GridDir).Select(Path.GetFileName).Order(StringComparer.Ordinal)),
+        "images: only yours stay");
+    True(!File.Exists(NotesPath("Hades")), "a notes file with only the tool's note is deleted");
+    Eq(myNote, File.ReadAllText(NotesPath("Fall Guys")), "your own note stays");
+    Eq(valhallaNote, File.ReadAllText(NotesPath("Assassins Creed: Valhalla")), "your notes file is untouched");
+    Eq("HeroicSteamSync.exe", string.Join(",", Directory.GetFileSystemEntries(state).Select(Path.GetFileName)), "the tool's folder: only the program is left");
+
+    var zips = Directory.GetFiles(docs, "*.zip");
+    Eq(1, zips.Length, "one backup");
+    using (var zip = System.IO.Compression.ZipFile.OpenRead(zips[0]))
+    {
+        var names = zip.Entries.Select(e => e.FullName).ToHashSet();
+        True(names.Contains("How to undo.txt"), "instructions");
+        True(names.Contains("HeroicSteamSync/settings.json") && names.Contains("HeroicSteamSync/artwork-1.json") &&
+             names.Contains("HeroicSteamSync/emulators.json") && names.Any(n => n.StartsWith("HeroicSteamSync/backups/")), "the tool's files");
+        True(!names.Contains("HeroicSteamSync/HeroicSteamSync.exe"), "not the program");
+        True(names.Contains($"Steam/userdata/1/config/grid/{IdOf("Hades")}p.jpg") && !names.Contains($"Steam/userdata/1/config/grid/{valhalla}p.png"),
+            "the images removed, not yours");
+        True(names.Contains($"Steam/userdata/1/{SteamNotes.NotesAppFolder}/remote/{SteamNotes.FileName("Hades")}"), "the notes changed");
+        using var vdf = zip.GetEntry("Steam/userdata/1/config/shortcuts.vdf")!.Open();
+        var ms = new MemoryStream();
+        vdf.CopyTo(ms);
+        True(ms.ToArray().AsSpan().SequenceEqual(beforeRestore), "the game list as it was before the restore");
+    }
+
+    Eq(0, Restore.Run(steam, steam.Users(), o, null));
+    Eq(1, Directory.GetFiles(docs, "*.zip").Length, "a second restore finds nothing and makes no backup");
+});
+
+Test("Restore: nothing changes on a test run, without --yes when nobody can answer, on No, or with Steam open and --no-restart-steam", () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var steamRoot = Path.Combine(root, "Steam");
+    var user = new SteamUser("1", Path.Combine(steamRoot, "userdata", "1"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    var sf = ShortcutsFile.Load(Fixture("shortcuts.vdf"));
+    sf.Add(ShortcutsFile.NewEntry("Hades", selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsFor("hades"), "", 0));
+    File.WriteAllBytes(user.ShortcutsPath, sf.Serialize());
+    File.Copy(Fixture("collections.json"), user.CollectionsPath);
+    var state = Path.Combine(root, "state");
+    Directory.CreateDirectory(state);
+    File.WriteAllText(Path.Combine(state, "settings.json"), "{}");
+    string Snapshot() => string.Join("\n", Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+        .Select(f => f + " " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)))));
+    var before = Snapshot();
+    var steam = new SteamInstall(steamRoot);
+    RestoreOptions O(bool dry = false, bool yes = false, bool restart = true, bool running = false) => new()
+    {
+        DryRun = dry, Yes = yes, RestartSteam = restart, StateDir = state, BackupDir = Path.Combine(root, "docs"), SelfExe = null, SteamRunning = () => running,
+    };
+    Eq(0, Restore.Run(steam, steam.Users(), O(dry: true, yes: true), null)); Eq(before, Snapshot(), "test run");
+    Eq(1, Restore.Run(steam, steam.Users(), O(), null)); Eq(before, Snapshot(), "nobody to ask and no --yes");
+    Eq(0, Restore.Run(steam, steam.Users(), O(), new StringReader("n\n"))); Eq(before, Snapshot(), "answered no");
+    Eq(0, Restore.Run(steam, steam.Users(), O(), new StringReader("\n"))); Eq(before, Snapshot(), "Enter means no");
+    Eq(2, Restore.Run(steam, steam.Users(), O(yes: true, restart: false, running: true), null)); Eq(before, Snapshot(), "Steam open");
+    Eq(0, Restore.Run(steam, steam.Users(), O(), new StringReader("y\n")));
+    Eq(1, ShortcutsFile.Load(user.ShortcutsPath).Entries.Count, "yes: done");
+    True(!Directory.Exists(state), "the tool's folder is gone when nothing else is in it");
+});
+
 // ---------- run ----------
 int failed = 0;
 foreach (var (name, body) in tests)

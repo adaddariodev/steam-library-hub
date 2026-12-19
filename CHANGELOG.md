@@ -25,6 +25,12 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
   Heroic is offered for install only once when it's needed for both Epic and GOG.
 - A Steam shortcut to GOG Galaxy for a game (as BoilR and Playnite make them) counts as that game already being
   in Steam, so it isn't added twice.
+- **Restore Steam as it was.** Type R at the first menu question, or run `HeroicSteamSync.exe restore`, to remove
+  everything the tool added, for every launcher and every Steam account on this PC: its games, its collections (and
+  its games in your own ones, which stay, such as Installed), their images and icons, its "Steam Store" notes, and its folder
+  in `%LOCALAPPDATA%\HeroicSteamSync` (settings, records, the log and the sync backups). Your own non-Steam games,
+  collections and notes stay, and so do the launchers and installed games. It shows what it found and asks first;
+  a zip in Documents keeps every file it changes or deletes. Options: `--dry-run`, `--yes`, `--no-backup`.
 
 ### Changed
 - With two launchers' copies of a game (every copy), the GOG copy gets the store in its name (`Hades (GOG)`), so
