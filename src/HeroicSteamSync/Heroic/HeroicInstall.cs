@@ -14,6 +14,21 @@ public sealed record EpicGame(
     string? ArtLogo);
 
 /// <summary>
+/// A game of your GOG library as Heroic keeps it (store_cache/gog_library.json, filled from GOG GamesDB).
+/// Images: <see cref="ArtSquare"/> the vertical cover, <see cref="ArtCover"/> the wide one, <see cref="ArtBackground"/>
+/// the background, <see cref="ArtIcon"/> the square icon, <see cref="ArtLogo"/> only when GamesDB was down.
+/// </summary>
+public sealed record GogGame(
+    string AppName,
+    string Title,
+    bool IsDlc,
+    string? ArtSquare,
+    string? ArtCover,
+    string? ArtLogo,
+    string? ArtBackground,
+    string? ArtIcon);
+
+/// <summary>
 /// The parts of Epic's catalog data the tool uses. Epic files apps such as Discord under the categories
 /// "applications" + "software"; games always carry "games". Ubisoft-managed games name their Ubisoft game id.
 /// </summary>
@@ -44,7 +59,10 @@ public sealed record EpicMetadata(IReadOnlyList<string> Categories, string? Ubis
     }
 }
 
-/// <summary>Finds Heroic and reads its cached Epic library (store_cache/legendary_library.json).</summary>
+/// <summary>
+/// Finds Heroic and reads its cached Epic library (store_cache/legendary_library.json) and GOG library
+/// (store_cache/gog_library.json, installed games in gog_store/installed.json).
+/// </summary>
 public sealed class HeroicInstall
 {
     public string ExePath { get; }
@@ -53,6 +71,12 @@ public sealed class HeroicInstall
     public HeroicInstall(string exePath, string dataDir) { ExePath = exePath; DataDir = dataDir; }
 
     public string LibraryCachePath => Path.Combine(DataDir, "store_cache", "legendary_library.json");
+
+    /// <summary>Heroic's cached GOG library: { "games": [ GameInfo, ... ] } (electron-store "gog_library").</summary>
+    public string GogLibraryPath => Path.Combine(DataDir, "store_cache", "gog_library.json");
+
+    /// <summary>Heroic's list of installed GOG games: { "installed": [ { appName, install_path, ... } ] }.</summary>
+    public string GogInstalledPath => Path.Combine(DataDir, "gog_store", "installed.json");
 
     /// <summary>Heroic's private Legendary config folder (LEGENDARY_CONFIG_PATH it passes to legendary.exe).</summary>
     public string LegendaryConfigDir => Path.Combine(DataDir, "legendaryConfig", "legendary");
@@ -194,6 +218,71 @@ public sealed class HeroicInstall
                 Str(g, "thirdPartyManagedApp"), Url(g, "art_square"), Url(g, "art_cover"), Url(g, "art_logo")));
         }
         return games;
+    }
+
+    // ---- GOG (Heroic's own GOG integration, with gogdl inside) ----
+
+    /// <summary>Heroic's own entry for the "Galaxy Common Redistributables" (VC++ and other runtimes), not a game.</summary>
+    public const string GogRedistAppName = "gog-redist";
+
+    public List<GogGame> ReadGogLibrary()
+    {
+        if (!File.Exists(GogLibraryPath))
+            throw new FileNotFoundException(
+                $"Heroic's GOG library cache was not found at {GogLibraryPath}. Open Heroic, sign in to GOG and let the library load once.");
+        return ParseGogLibrary(File.ReadAllText(GogLibraryPath));
+    }
+
+    /// <summary>Parses Heroic's GOG library cache: { "games": [ GameInfo, ... ] }.</summary>
+    public static List<GogGame> ParseGogLibrary(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+            !doc.RootElement.TryGetProperty("games", out var lib) || lib.ValueKind != JsonValueKind.Array)
+            return new List<GogGame>();
+
+        var games = new List<GogGame>();
+        foreach (var g in lib.EnumerateArray())
+        {
+            if (g.ValueKind != JsonValueKind.Object) continue;
+            string? appName = Str(g, "app_name");
+            string? title = Str(g, "title");
+            if (string.IsNullOrWhiteSpace(appName) || string.IsNullOrWhiteSpace(title)) continue;
+            bool isDlc = appName == GogRedistAppName ||
+                         (g.TryGetProperty("install", out var install) && install.ValueKind == JsonValueKind.Object
+                          && install.TryGetProperty("is_dlc", out var dlc) && dlc.ValueKind == JsonValueKind.True);
+            games.Add(new GogGame(appName, title.Trim(), isDlc, Url(g, "art_square"), Url(g, "art_cover"), Url(g, "art_logo"),
+                Url(g, "art_background"), Url(g, "art_icon")));
+        }
+        return games;
+    }
+
+    /// <summary>Installed GOG games: GOG id → game folder. Empty when nothing is installed yet.</summary>
+    public Dictionary<string, string> ReadGogInstalled() =>
+        File.Exists(GogInstalledPath) ? ParseGogInstalled(File.ReadAllText(GogInstalledPath)) : new(StringComparer.Ordinal);
+
+    /// <summary>Parses gog_store/installed.json: { "installed": [ { "appName", "install_path", "is_dlc", ... } ] }.</summary>
+    public static Dictionary<string, string> ParseGogInstalled(string json)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+            !doc.RootElement.TryGetProperty("installed", out var list) || list.ValueKind != JsonValueKind.Array)
+            return result;
+        foreach (var g in list.EnumerateArray())
+        {
+            if (g.ValueKind != JsonValueKind.Object || Str(g, "appName") is not { Length: > 0 } appName) continue;
+            if (g.TryGetProperty("is_dlc", out var dlc) && dlc.ValueKind == JsonValueKind.True) continue;
+            result[appName] = Str(g, "install_path") ?? "";
+        }
+        return result;
+    }
+
+    /// <summary>The GOG id of any Heroic GOG shortcut (heroic://launch?appName=&lt;id&gt;&amp;runner=gog), or null.</summary>
+    public static string? GogIdFromHeroicShortcut(string launchOptions)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(launchOptions, "heroic://launch\\?appName=([^&\"]+)&runner=gog(?![\\w-])");
+        return m.Success ? m.Groups[1].Value : null;
     }
 
     private static string? Str(JsonElement e, string name) =>

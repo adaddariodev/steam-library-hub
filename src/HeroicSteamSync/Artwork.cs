@@ -42,17 +42,17 @@ public sealed class Artwork : IDisposable
         KnownExtensions.Select(ext => Path.Combine(gridDir, baseName + ext)).FirstOrDefault(File.Exists);
 
     /// <summary>
-    /// <paramref name="otherPortrait"/> and <paramref name="otherWide"/> are used when the first address has no image
-    /// (older games on Steam often have no library images).
+    /// <paramref name="otherPortrait"/>, <paramref name="otherWide"/> and <paramref name="otherHero"/> are used when the
+    /// first address has no image (older games on Steam often have no library images).
     /// </summary>
     public async Task<ArtworkResult> RefreshAsync(uint shortId, string? portrait, string? wide, string? logo, CancellationToken ct,
-        string? hero = null, string? otherPortrait = null, string? otherWide = null)
+        string? hero = null, string? otherPortrait = null, string? otherWide = null, string? otherHero = null)
     {
         var r = new ArtworkResult();
         string id = shortId.ToString();
         r.Add(await SlotAsync($"{id}p", ct, portrait, otherPortrait));
         r.Add(await SlotAsync(id, ct, wide, otherWide));
-        r.Add(await SlotAsync($"{id}_hero", ct, hero, otherWide, wide));
+        r.Add(await SlotAsync($"{id}_hero", ct, hero, otherHero, otherWide, wide));
         r.Add(await SlotAsync($"{id}_logo", ct, logo, TransparentSource));
         return r;
     }

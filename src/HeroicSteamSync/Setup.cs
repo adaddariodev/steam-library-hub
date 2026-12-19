@@ -16,8 +16,15 @@ public enum LauncherState
     Ready,
 }
 
-/// <summary>What one launcher needs, for the setup check before a sync.</summary>
-public sealed record LauncherNeeds(GameSource Source, string Name, string WingetId, string DownloadPage, string ForWhat, string[] SignInSteps);
+/// <summary>
+/// What one launcher needs, for the setup check before a sync. <see cref="Label"/> names it in the check's lines
+/// (Heroic is checked once for Epic and once for GOG); null = <see cref="Name"/>.
+/// </summary>
+public sealed record LauncherNeeds(GameSource Source, string Name, string WingetId, string DownloadPage, string ForWhat, string[] SignInSteps,
+    string? Label = null)
+{
+    public string Shown => Label ?? Name;
+}
 
 /// <summary>
 /// Checks, before a sync, that the launchers picked in the menu are installed and have loaded your library, and
@@ -30,6 +37,10 @@ public static class Setup
         [GameSource.Epic] = new(GameSource.Epic, "Heroic Games Launcher", "HeroicGamesLauncher.HeroicGamesLauncher",
             "https://heroicgameslauncher.com", "your Epic games (it replaces the Epic Games Launcher)",
             new[] { "In Heroic, click \"Log in\", then \"Epic Games\", and sign in.", "Wait until your games appear in Heroic's Library.", "Close Heroic (also from the system tray, next to the clock)." }),
+        [GameSource.Gog] = new(GameSource.Gog, "Heroic Games Launcher", "HeroicGamesLauncher.HeroicGamesLauncher",
+            "https://heroicgameslauncher.com", "your GOG games (you don't need GOG Galaxy)",
+            new[] { "In Heroic, click \"Log in\", then \"GOG\", and sign in.", "Wait until your GOG games appear in Heroic's Library.", "Close Heroic (also from the system tray, next to the clock)." },
+            Label: "Heroic Games Launcher (GOG)"),
         [GameSource.Ubisoft] = new(GameSource.Ubisoft, "Ubisoft Connect", "Ubisoft.Connect",
             "https://ubisoftconnect.com", "your Ubisoft games",
             new[] { "Sign in to Ubisoft Connect.", "Wait until it has finished loading." }),
@@ -42,7 +53,12 @@ public static class Setup
     {
         LauncherState.Ready => "ready",
         LauncherState.Missing => "not installed",
-        _ => source == GameSource.Epic ? "installed, but not signed in to Epic Games yet" : "installed, but your library hasn't been loaded on this PC yet",
+        _ => source switch
+        {
+            GameSource.Epic => "installed, but not signed in to Epic Games yet",
+            GameSource.Gog => "installed, but not signed in to GOG yet",
+            _ => "installed, but your library hasn't been loaded on this PC yet",
+        },
     };
 
     /// <summary>
@@ -53,35 +69,44 @@ public static class Setup
         Func<LauncherNeeds, bool> install, Action<GameSource> open, TextReader? input, TextWriter output)
     {
         var ready = new HashSet<GameSource>();
+        var notInstalled = new HashSet<string>(StringComparer.Ordinal); // programs you said no to (Heroic serves Epic and GOG)
         Ui.Section(output, "Checking your launchers");
-        foreach (var source in new[] { GameSource.Epic, GameSource.Ubisoft, GameSource.EA }.Where(picked.Contains))
+        foreach (var source in new[] { GameSource.Epic, GameSource.Gog, GameSource.Ubisoft, GameSource.EA }.Where(picked.Contains))
         {
             var need = Needs[source];
             var state = check(source);
-            if (state == LauncherState.Ready) { Ui.Ok(output, $"{need.Name}: ready"); ready.Add(source); continue; }
+            if (state == LauncherState.Ready) { Ui.Ok(output, $"{need.Shown}: ready"); ready.Add(source); continue; }
 
-            Ui.Warn(output, $"{need.Name}: {StateText(state, source)}. It's needed for {need.ForWhat}.");
+            Ui.Warn(output, $"{need.Shown}: {StateText(state, source)}. It's needed for {need.ForWhat}.");
             if (input is null)
             {
-                if (state == LauncherState.NoLibrary && source != GameSource.Epic) ready.Add(source); // its installed games can still be found
+                if (state == LauncherState.NoLibrary && !HeroicLibrary(source)) ready.Add(source); // its installed games can still be found
                 continue;
             }
 
             if (state == LauncherState.Missing)
             {
-                if (!Ui.AskYesNo(input, output, $"Install {need.Name} now?", true)) { Skipped(output, need); continue; }
+                if (notInstalled.Contains(need.WingetId)) { Skipped(output, need); continue; }
+                if (!Ui.AskYesNo(input, output, $"Install {need.Name} now?", true)) { notInstalled.Add(need.WingetId); Skipped(output, need); continue; }
                 if (!install(need))
                 {
                     output.WriteLine($"    Install it from {need.DownloadPage} (the page is opening in your browser),");
                     Ui.Pause(input, output, "then press Enter to go on.");
                 }
                 state = check(source);
-                if (state == LauncherState.Missing) { Ui.Warn(output, $"{need.Name} still isn't installed."); Skipped(output, need); continue; }
+                if (state == LauncherState.Missing)
+                {
+                    notInstalled.Add(need.WingetId);
+                    Ui.Warn(output, $"{need.Name} still isn't installed.");
+                    Skipped(output, need);
+                    continue;
+                }
                 Ui.Ok(output, $"{need.Name} is installed.");
             }
             if (state == LauncherState.NoLibrary)
             {
-                if (Ui.AskYesNo(input, output, $"Open {need.Name} so you can sign in?", true))
+                string signIn = source switch { GameSource.Epic => " to Epic Games", GameSource.Gog => " to GOG", _ => "" };
+                if (Ui.AskYesNo(input, output, $"Open {need.Name} so you can sign in{signIn}?", true))
                 {
                     open(source);
                     output.WriteLine();
@@ -90,8 +115,12 @@ public static class Setup
                     state = check(source);
                 }
             }
-            if (state == LauncherState.Ready) { Ui.Ok(output, $"{need.Name}: ready"); ready.Add(source); }
-            else if (source == GameSource.Epic) { Ui.Warn(output, "Heroic still has no Epic library."); Skipped(output, need); }
+            if (state == LauncherState.Ready) { Ui.Ok(output, $"{need.Shown}: ready"); ready.Add(source); }
+            else if (HeroicLibrary(source))
+            {
+                Ui.Warn(output, $"Heroic still has no {(source == GameSource.Gog ? "GOG" : "Epic")} library.");
+                Skipped(output, need);
+            }
             else
             {
                 Ui.Warn(output, $"{need.Name}'s library still isn't there: only the {need.Name} games installed on this PC are added.");
@@ -100,6 +129,9 @@ public static class Setup
         }
         return ready;
     }
+
+    /// <summary>Epic and GOG games come only from Heroic's library: without it there is nothing to sync.</summary>
+    private static bool HeroicLibrary(GameSource source) => source is GameSource.Epic or GameSource.Gog;
 
     private static void Skipped(TextWriter output, LauncherNeeds need) =>
         output.WriteLine($"    Skipping {need.ForWhat.Split(" (")[0]} this time. Run the sync again once {need.Name} is set up.");
@@ -112,11 +144,17 @@ public static class Setup
         if (!OperatingSystem.IsWindows()) return LauncherState.Ready; // nothing to check outside Windows
         switch (source)
         {
-            case GameSource.Epic:
+            case GameSource.Epic or GameSource.Gog:
                 HeroicInstall heroic;
                 try { heroic = HeroicInstall.Locate(heroicExe, heroicData); }
                 catch (FileNotFoundException) { return LauncherState.Missing; }
-                try { return File.Exists(heroic.LibraryCachePath) && heroic.ReadLibrary().Count > 0 ? LauncherState.Ready : LauncherState.NoLibrary; }
+                try
+                {
+                    bool any = source == GameSource.Epic
+                        ? File.Exists(heroic.LibraryCachePath) && heroic.ReadLibrary().Count > 0
+                        : File.Exists(heroic.GogLibraryPath) && heroic.ReadGogLibrary().Any(g => !g.IsDlc);
+                    return any ? LauncherState.Ready : LauncherState.NoLibrary;
+                }
                 catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidDataException) { return LauncherState.NoLibrary; }
             case GameSource.Ubisoft:
                 if (ProtocolExe("uplay") is null) return LauncherState.Missing;
@@ -162,7 +200,7 @@ public static class Setup
     public static void Open(GameSource source, string? heroicExe, string? heroicData)
     {
         string? exe = null;
-        if (source == GameSource.Epic)
+        if (source is GameSource.Epic or GameSource.Gog)
         {
             try { exe = HeroicInstall.Locate(heroicExe, heroicData).ExePath; } catch (FileNotFoundException) { }
         }

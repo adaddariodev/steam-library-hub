@@ -22,7 +22,9 @@ public sealed class SyncOptions
 
     /// <summary>The launchers to sync (the menu's choices). Shortcuts of the other launchers are left as they are.</summary>
     public IReadOnlySet<GameSource> Sources { get; init; } = AllSources;
-    public static readonly IReadOnlySet<GameSource> AllSources = new HashSet<GameSource> { GameSource.Ubisoft, GameSource.EA, GameSource.Epic };
+    public static readonly IReadOnlySet<GameSource> AllSources = new HashSet<GameSource> { GameSource.Ubisoft, GameSource.EA, GameSource.Epic, GameSource.Gog };
+    /// <summary>The launchers in the order the menu, the launcher check and the messages list them.</summary>
+    public static readonly IReadOnlyList<GameSource> SourceOrder = new[] { GameSource.Ubisoft, GameSource.EA, GameSource.Epic, GameSource.Gog };
     /// <summary>
     /// One copy of each game: leave out games you have on Steam, and keep one shortcut for a game you have in
     /// several launchers. Off = every copy from every launcher.
@@ -49,6 +51,7 @@ public sealed class SyncOptions
     public bool Icons { get; init; } = true;
     public const string UbisoftCollectionName = "Ubisoft";
     public const string EaCollectionName = "EA";
+    public const string GogCollectionName = "GOG";
     /// <summary>
     /// On by default: keep not-installed games out of the user's dynamic collections named "Installed"
     /// (and put them back once installed).
@@ -60,7 +63,7 @@ public sealed class SyncOptions
     public string BackupRoot { get; init; } = DefaultBackupRoot();
     /// <summary>Where the tool remembers which library images it wrote, the Steam ids it found and the menu choices.</summary>
     public string StateDir { get; init; } = DefaultStateDir();
-    /// <summary>What Epic shortcuts point at; null = Heroic's own format.</summary>
+    /// <summary>What Epic and GOG shortcuts point at; null = Heroic's own format.</summary>
     public ShortcutTarget? Target { get; init; }
     /// <summary>What Ubisoft Connect / EA app shortcuts point at; null = <see cref="Target"/>.</summary>
     public ShortcutTarget? UrlTarget { get; init; }
@@ -87,7 +90,14 @@ public sealed record SyncPlan(
 
 public static class Sync
 {
-    private static int StoreOrder(LibraryGame g) => g.FromEpic ? 0 : g.Source switch { GameSource.Epic => 0, GameSource.Ubisoft => 1, _ => 2 };
+    /// <summary>
+    /// Which copy of a game keeps the plain name (and wins "one copy" after installed and already synced copies).
+    /// GOG comes last, so adding GOG never renames (and re-ids) a shortcut an earlier sync made.
+    /// </summary>
+    private static int StoreOrder(LibraryGame g) => g.FromEpic ? 0 : g.Source switch
+    {
+        GameSource.Epic => 0, GameSource.Ubisoft => 1, GameSource.EA => 2, _ => 3,
+    };
 
     /// <summary>
     /// Pure planning step: no file or network access, so it can be unit-tested.
@@ -100,7 +110,7 @@ public static class Sync
         IReadOnlySet<GameSource>? ownedUnknown = null)
     {
         var urlTarget = o.UrlTarget ?? target;
-        ShortcutTarget TargetFor(LibraryGame g) => g.FromEpic ? target : urlTarget;
+        ShortcutTarget TargetFor(LibraryGame g) => g.ViaHeroic ? target : urlTarget;
 
         var managed = new Dictionary<string, KvNode>(StringComparer.Ordinal);
         foreach (var e in shortcuts.Entries)
@@ -156,8 +166,7 @@ public static class Sync
             foreach (var (id, e) in managed)
             {
                 if (accounted.Contains(e) || byId.ContainsKey(id)) continue;
-                var source = id.StartsWith("ubisoft:", StringComparison.Ordinal) ? GameSource.Ubisoft
-                    : id.StartsWith("ea:", StringComparison.Ordinal) ? GameSource.EA : GameSource.Epic;
+                var source = LibraryGame.SourceOfId(id);
                 if (!o.Sources.Contains(source) || ownedUnknown?.Contains(source) == true) continue;
                 toRemove.Add((e, source == GameSource.Epic ? "no longer in your Epic library"
                     : $"no longer in your {LibraryGame.LauncherLabel(source)} library"));
@@ -258,6 +267,8 @@ public static class Sync
                 return (e, " via the Epic launcher (e.g. from BoilR)");
             if (!g.FromEpic && g.Source == GameSource.Ubisoft && ManagedShortcut.IsOtherUbisoftShortcutFor(exe, lo, g.Key))
                 return (e, " via Ubisoft Connect");
+            if (g.Source == GameSource.Gog && ManagedShortcut.IsGogGalaxyShortcutFor(exe, lo, g.Key))
+                return (e, " via GOG Galaxy");
             if (g.InstallDir is { Length: > 0 } dir && (IsInside(exe, dir) || IsInside(e.GetString("StartDir"), dir)))
                 return (e, ", a shortcut to its game folder");
         }
@@ -272,7 +283,7 @@ public static class Sync
         return path.Equals(dir, StringComparison.OrdinalIgnoreCase) || path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Your games from the launchers: Epic (Heroic), plus Ubisoft Connect and EA app scans for the picked ones.</summary>
+    /// <summary>Your games from the launchers: Epic (Heroic), GOG (Heroic), plus Ubisoft Connect and EA app scans for the picked ones.</summary>
     internal static List<LibraryGame> ReadLibrary(HeroicInstall? heroic, SyncOptions o, Func<string, CancellationToken, Task<string?>> httpGet,
         out string summary, out HashSet<GameSource> ownedUnknown)
     {
@@ -280,7 +291,13 @@ public static class Sync
         var lines = new List<string>();
         var library = new List<LibraryGame>();
         var epicUbisoftIds = new HashSet<string>(StringComparer.Ordinal);
-        if (heroic is not null && (o.Sources.Contains(GameSource.Epic) || File.Exists(heroic.LibraryCachePath)))
+        if (heroic is not null && o.Sources.Contains(GameSource.Epic) && !File.Exists(heroic.LibraryCachePath))
+        {
+            // Heroic signed in to GOG only, for example: nothing to read, and nothing is pruned
+            ownedUnknown.Add(GameSource.Epic);
+            lines.Add("Epic library (Heroic): not found. Open Heroic, sign in to Epic Games (Log in > Epic Games), wait for your games, then sync again.");
+        }
+        if (heroic is not null && File.Exists(heroic.LibraryCachePath))
         {
             var raw = heroic.ReadLibrary();
             var meta = new Dictionary<string, EpicMetadata?>(StringComparer.Ordinal);
@@ -295,6 +312,24 @@ public static class Sync
                       $"{(native.Any(g => g.IsApp) ? $", {native.Count(g => g.IsApp)} apps" : "")}" +
                       $"{(epic.Count > native.Count ? $", {epic.Count - native.Count} run by Ubisoft Connect / the EA app" : "")}" +
                       $", {raw.Count(g => g.IsDlc)} DLC ignored.");
+        }
+        if (o.Sources.Contains(GameSource.Gog))
+        {
+            if (heroic is not null && File.Exists(heroic.GogLibraryPath))
+            {
+                var raw = heroic.ReadGogLibrary();
+                var gog = GogLibrary.FromHeroic(raw, heroic.ReadGogInstalled());
+                library.AddRange(gog);
+                int dlc = raw.Count(g => g.IsDlc && g.AppName != HeroicInstall.GogRedistAppName);
+                lines.Add($"GOG library (Heroic): {gog.Count} games ({gog.Count(g => g.IsInstalled)} installed)" +
+                          (dlc > 0 ? $", {dlc} DLC ignored." : "."));
+            }
+            else
+            {
+                ownedUnknown.Add(GameSource.Gog); // nothing is pruned
+                lines.Add(heroic is null ? "GOG library: Heroic isn't installed, so no GOG games were found."
+                    : "GOG library (Heroic): not found. Open Heroic, sign in to GOG (Log in > GOG), wait for your games, then sync again.");
+            }
         }
         var others = o.ScanLaunchers is { } scan ? scan(o.Sources, epicUbisoftIds) : DefaultScan(o, epicUbisoftIds, httpGet, ownedUnknown);
         library.AddRange(others);
@@ -325,7 +360,7 @@ public static class Sync
     }
 
     public static string Describe(IReadOnlySet<GameSource> sources, bool oneCopy) =>
-        string.Join(", ", new[] { GameSource.Ubisoft, GameSource.EA, GameSource.Epic }.Where(sources.Contains).Select(LibraryGame.LauncherLabel)) +
+        string.Join(", ", SyncOptions.SourceOrder.Where(sources.Contains).Select(LibraryGame.LauncherLabel)) +
         (oneCopy ? " - only games you don't have on Steam, one copy of each" : " - every copy from every launcher");
 
     public static async Task<int> RunAsync(HeroicInstall? heroic, SteamInstall steam, SteamUser user, SyncOptions o)
@@ -372,7 +407,7 @@ public static class Sync
 
         var shortcuts = ShortcutsFile.Load(user.ShortcutsPath);
         var plan = Plan(library, shortcuts, o, target, steamIds, owned, ownedUnknown);
-        ShortcutTarget TargetFor(LibraryGame g) => g.FromEpic ? target : urlTarget;
+        ShortcutTarget TargetFor(LibraryGame g) => g.ViaHeroic ? target : urlTarget;
         static string Tag(LibraryGame g) => g.Source == GameSource.Epic ? "" : $"  [{LibraryGame.LauncherLabel(g.Source)}]";
 
         Ui.Section("What changes in Steam");
@@ -445,7 +480,8 @@ public static class Sync
             if (o.CollectionName is { } name)
             {
                 collections.SetOwnCollection(name, epicIds);
-                foreach (var (source, title) in new[] { (GameSource.Ubisoft, SyncOptions.UbisoftCollectionName), (GameSource.EA, SyncOptions.EaCollectionName) })
+                foreach (var (source, title) in new[] { (GameSource.Ubisoft, SyncOptions.UbisoftCollectionName), (GameSource.EA, SyncOptions.EaCollectionName),
+                             (GameSource.Gog, SyncOptions.GogCollectionName) })
                     if (o.Sources.Contains(source))
                         collections.FillCollection(title, ours.Where(x => x.Id.StartsWith(LibraryGame.SourceKey(source) + ":", StringComparison.Ordinal)).Select(x => x.Entry)
                             .Concat(plan.Present.Where(x => x.Game.Source == source && !x.Game.FromEpic).Select(x => x.Entry))
@@ -483,25 +519,25 @@ public static class Sync
         }
         if (o.Artwork)
         {
-            var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero, string? OtherPortrait, string? OtherWide)>();
+            var jobs = new List<(uint Id, string? Portrait, string? Wide, string? Logo, string? Hero, string? OtherPortrait, string? OtherWide, string? OtherHero)>();
             foreach (var x in known)
             {
                 var g = x.Game!;
                 uint id = ShortcutsFile.ShortIdOf(x.Entry);
-                if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null, null, null));
-                else if (steamIds.TryGetValue(g.Id, out var sid))
+                if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null, null, null, null));
+                else if (steamIds.TryGetValue(g.Id, out var sid)) // Ubisoft Connect, EA app and GOG games sold on Steam: Steam's images
                 {
                     var img = SteamStore.LibraryImages(sid);
-                    jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero, g.ArtPortrait, g.ArtWide));
+                    jobs.Add((id, img.Portrait, img.Wide, img.Logo, img.Hero, g.ArtPortrait, g.ArtWide, g.ArtHero));
                 }
                 else if (g.ArtPortrait is not null || g.ArtWide is not null) // not on Steam: the launcher's own images
-                    jobs.Add((id, g.ArtPortrait, g.ArtWide, null, null, null, null));
+                    jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, g.ArtHero, null, null, null));
             }
             using var art = new Artwork(user.GridDir, artState, o.RedownloadImages);
             var results = new ArtworkResult();
             await Parallel.ForEachAsync(jobs, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (j, ct) =>
             {
-                var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero, j.OtherPortrait, j.OtherWide);
+                var r = await art.RefreshAsync(j.Id, j.Portrait, j.Wide, j.Logo, ct, j.Hero, j.OtherPortrait, j.OtherWide, j.OtherHero);
                 lock (results) results.Add(r);
             });
             var imgLine = $"Images: {results.Written} downloaded, {results.Unchanged} already up to date" +
@@ -618,20 +654,21 @@ public static class Sync
 
     /// <summary>
     /// Gives every synced game found on Steam the icon Steam shows for it in the library list: downloaded to
-    /// grid\&lt;id&gt;_icon.jpg and set as the shortcut's icon. An icon you chose yourself (any other path) is kept.
-    /// True when a shortcut changed.
+    /// grid\&lt;id&gt;_icon.jpg and set as the shortcut's icon. GOG games use GOG's own square icon when Steam has none
+    /// (or doesn't sell the game). An icon you chose yourself (any other path) is kept. True when a shortcut changed.
     /// </summary>
     private static async Task<bool> SetIconsAsync(SteamUser user, List<(KvNode Entry, string Id, LibraryGame? Game)> known,
         IReadOnlyDictionary<string, uint> steamIds, SteamStore store, Artwork art)
     {
-        var wanted = known.Where(x => steamIds.ContainsKey(x.Game!.Id) && IsOurIcon(user.GridDir, x.Entry)).ToList();
+        var wanted = known.Where(x => (steamIds.ContainsKey(x.Game!.Id) || x.Game.ArtIcon is not null) && IsOurIcon(user.GridDir, x.Entry)).ToList();
         if (wanted.Count == 0) return false;
-        var urls = await store.IconUrlsAsync(wanted.Select(x => steamIds[x.Game!.Id]), CancellationToken.None);
+        var urls = await store.IconUrlsAsync(wanted.Where(x => steamIds.ContainsKey(x.Game!.Id)).Select(x => steamIds[x.Game!.Id]), CancellationToken.None);
         int set = 0, failed = 0;
         bool changed = false;
         await Parallel.ForEachAsync(wanted, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (x, ct) =>
         {
-            if (!urls.TryGetValue(steamIds[x.Game!.Id], out var candidates)) return;
+            var candidates = IconCandidates(x.Game!, steamIds, urls);
+            if (candidates.Length == 0) return;
             var (outcome, path) = await art.RefreshIconAsync(ShortcutsFile.ShortIdOf(x.Entry), candidates, ct);
             lock (urls)
             {
@@ -639,10 +676,15 @@ public static class Sync
                 if (path is not null && ShortcutsFile.SetIcon(x.Entry, path)) { changed = true; set++; }
             }
         });
-        Ui.Ok($"Icons: {set} set, {wanted.Count - set - failed} already set or without a Steam icon.");
+        Ui.Ok($"Icons: {set} set, {wanted.Count - set - failed} already set or without an icon.");
         if (failed > 0) Ui.Warn($"{failed} icons could not be downloaded; the next sync tries again.");
         return changed;
     }
+
+    /// <summary>Where a game's icon comes from: Steam's icon of its Steam version, then the launcher's own icon (GOG).</summary>
+    internal static string[] IconCandidates(LibraryGame g, IReadOnlyDictionary<string, uint> steamIds, IReadOnlyDictionary<uint, string[]> steamIcons) =>
+        (steamIds.TryGetValue(g.Id, out var sid) && steamIcons.TryGetValue(sid, out var fromSteam) ? fromSteam : Array.Empty<string>())
+        .Concat(g.ArtIcon is { } own ? new[] { own } : Array.Empty<string>()).ToArray();
 
     /// <summary>The shortcut has no icon, or one the tool set (grid\&lt;id&gt;_icon.*).</summary>
     internal static bool IsOurIcon(string gridDir, KvNode entry)
