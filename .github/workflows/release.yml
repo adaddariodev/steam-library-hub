@@ -64,10 +64,12 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP "e2e"
           $cfg = "$root\Steam\userdata\123\config"
-          New-Item -ItemType Directory -Force "$cfg\cloudstorage", "$root\heroic\store_cache", "$root\heroic\legendaryConfig\legendary" | Out-Null
+          New-Item -ItemType Directory -Force "$cfg\cloudstorage", "$root\heroic\store_cache", "$root\heroic\legendaryConfig\legendary", "$root\heroic\gog_store" | Out-Null
           Copy-Item tests/HeroicSteamSync.Tests/Fixtures/shortcuts.vdf "$cfg\shortcuts.vdf"
           Copy-Item tests/HeroicSteamSync.Tests/Fixtures/collections_synced.json "$cfg\cloudstorage\cloud-storage-namespace-1.json"
           Set-Content "$root\heroic\store_cache\legendary_library.json" '{"library":[{"app_name":"Curry","title":"ABZU","is_installed":false,"install":{"is_dlc":false},"runner":"legendary"}]}'
+          Set-Content "$root\heroic\store_cache\gog_library.json" '{"games":[{"app_name":"gog-redist","title":"Galaxy Common Redistributables","is_installed":true,"install":{"is_dlc":true},"runner":"gog"},{"app_name":"1207664643","title":"The Witcher 3: Wild Hunt","is_installed":false,"install":{"is_dlc":false},"runner":"gog"}]}'
+          Set-Content "$root\heroic\gog_store\installed.json" '{"installed":[]}'
           New-Item -ItemType File "$root\Heroic.exe" | Out-Null
 
           # --no-menu: no questions, defaults (all launchers, every copy)
@@ -76,6 +78,9 @@ jobs:
 
           if (-not (Select-String -Path "$cfg\shortcuts.vdf" -SimpleMatch -Quiet 'play "heroic://launch?appName=Curry&runner=legendary"')) { throw "ABZU shortcut missing" }
           if (-not (Select-String -Path "$cfg\cloudstorage\cloud-storage-namespace-1.json" -SimpleMatch -Quiet 'heroicsync-RXBpYyBHYW1lcw')) { throw "Epic Games collection missing" }
+          if (-not (Select-String -Path "$cfg\shortcuts.vdf" -SimpleMatch -Quiet 'play "heroic://launch?appName=1207664643&runner=gog"')) { throw "GOG shortcut (The Witcher 3) missing" }
+          if (Select-String -Path "$cfg\shortcuts.vdf" -SimpleMatch -Quiet 'appName=gog-redist') { throw "Galaxy runtimes added as a game" }
+          if (-not (Select-String -Path "$cfg\cloudstorage\cloud-storage-namespace-1.json" -SimpleMatch -Quiet 'heroicsync-R09H')) { throw "GOG collection missing" }
           $note = "$root\Steam\userdata\123\2371090\remote\notes_shortcut_ABZU"
           if ((Test-Path $note) -and (Select-String -Path $note -SimpleMatch -Quiet 'store.steampowered.com/app/384190/')) { Write-Host "Steam Store note OK" }
           else { Write-Host "::warning::Steam Store note for ABZU not written (GamesDB unreachable?)" }

@@ -2,13 +2,15 @@ using System.Text.RegularExpressions;
 
 namespace HeroicSteamSync.Library;
 
-/// <summary>The launcher a game runs through: the three choices of the sync menu.</summary>
-public enum GameSource { Epic, Ubisoft, EA }
+/// <summary>The launcher a game runs through: the four choices of the sync menu. Epic and GOG games run through Heroic.</summary>
+public enum GameSource { Epic, Ubisoft, EA, Gog }
 
 /// <summary>
 /// One game that can become a Steam shortcut, whatever launcher it comes from.
 /// <para><see cref="FromEpic"/>: bought on Epic (in your Heroic library). Such games keep Heroic's link
 /// (heroic://launch?appName=...) even when Ubisoft Connect or the EA app runs them, so Heroic recognises them.</para>
+/// <para>GOG games (<see cref="GameSource.Gog"/>) are in your Heroic GOG library and keep Heroic's GOG link
+/// (heroic://launch?appName=&lt;GOG id&gt;&amp;runner=gog) for the same reason.</para>
 /// </summary>
 public sealed record LibraryGame(
     GameSource Source,
@@ -23,11 +25,16 @@ public sealed record LibraryGame(
     string? ArtPortrait = null,
     string? ArtWide = null,
     string? ArtLogo = null,
-    string? FormerKey = null)
+    string? FormerKey = null,
+    string? ArtHero = null,
+    string? ArtIcon = null)
 {
     /// <summary>Identity of the game's shortcut: "epic:&lt;app name&gt;", "ubisoft:&lt;game id&gt;", "ea:&lt;offer id&gt;"
-    /// (content ids for an installed EA game that isn't in your known EA library).</summary>
+    /// (content ids for an installed EA game that isn't in your known EA library), "gog:&lt;GOG product id&gt;".</summary>
     public string Id => FromEpic ? $"epic:{Key}" : $"{SourceKey(Source)}:{Key}";
+
+    /// <summary>Started through Heroic (Epic and GOG games): its shortcut points at the same program as Epic games.</summary>
+    public bool ViaHeroic => FromEpic || Source == GameSource.Gog;
 
     /// <summary>Separates several former keys in <see cref="FormerKey"/>.</summary>
     public const string FormerKeySeparator = "|";
@@ -46,6 +53,7 @@ public sealed record LibraryGame(
     {
         GameSource.Epic => "Epic Games",
         GameSource.Ubisoft => "Ubisoft Connect",
+        GameSource.Gog => "GOG",
         _ => "EA app",
     };
 
@@ -53,10 +61,20 @@ public sealed record LibraryGame(
     {
         GameSource.Epic => "epic",
         GameSource.Ubisoft => "ubisoft",
+        GameSource.Gog => "gog",
         _ => "ea",
     };
 
+    /// <summary>The launcher a shortcut id ("epic:...", "gog:...") belongs to.</summary>
+    public static GameSource SourceOfId(string id) =>
+        id.StartsWith("ubisoft:", StringComparison.Ordinal) ? GameSource.Ubisoft
+        : id.StartsWith("ea:", StringComparison.Ordinal) ? GameSource.EA
+        : id.StartsWith("gog:", StringComparison.Ordinal) ? GameSource.Gog
+        : GameSource.Epic;
+
     public static string EpicUrl(string appName) => $"heroic://launch?appName={appName}&runner=legendary";
+    /// <summary>Heroic's link for a GOG game, the one its own "Add to Steam" writes (runner "gog").</summary>
+    public static string GogUrl(string gogId) => $"heroic://launch?appName={gogId}&runner=gog";
     public static string UbisoftUrl(string gameId) => $"uplay://launch/{gameId}/0";
     public static string UbisoftInstallUrl(string gameId) => $"uplay://install/{gameId}";
     public static string EaUrl(string offerOrContentIds) => $"origin2://game/launch?offerIds={offerOrContentIds}&autoDownload=1";
@@ -70,6 +88,8 @@ public static partial class ManagedShortcut
     {
         var epic = Heroic.HeroicInstall.AppNameFromHeroicShortcut(launchOptions);
         if (epic is not null) return $"epic:{epic}";
+        var gog = Heroic.HeroicInstall.GogIdFromHeroicShortcut(launchOptions);
+        if (gog is not null) return $"gog:{gog}";
         var m = OurUbisoft().Match(launchOptions);
         if (m.Success) return $"ubisoft:{m.Groups[1].Value}";
         m = OurEa().Match(launchOptions);
@@ -81,6 +101,21 @@ public static partial class ManagedShortcut
     public static bool IsOtherUbisoftShortcutFor(string exe, string launchOptions, string gameId) =>
         IdOf(launchOptions) is null && AnyUbisoft().Matches(exe + " " + launchOptions).Any(m => m.Groups[1].Value == gameId);
 
+    /// <summary>
+    /// A GOG Galaxy shortcut made by another tool (BoilR, Playnite) or by hand for this GOG game:
+    /// GalaxyClient.exe /command=runGame /gameId=&lt;id&gt;, or a goggalaxy:// link with the id.
+    /// </summary>
+    public static bool IsGogGalaxyShortcutFor(string exe, string launchOptions, string gogId)
+    {
+        if (IdOf(launchOptions) is not null) return false;
+        var text = exe + " " + launchOptions;
+        return GalaxyGameId().Matches(text).Concat(GalaxyLink().Matches(text)).Any(m => m.Groups[1].Value == gogId);
+    }
+
+    [GeneratedRegex("/gameId=(\\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex GalaxyGameId();
+    [GeneratedRegex("goggalaxy://\\w+/(?:gog_)?(\\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex GalaxyLink();
     [GeneratedRegex("(?:^|\\s)play \"uplay://launch/(\\d+)/")]
     private static partial Regex OurUbisoft();
     [GeneratedRegex("(?:^|\\s)play \"origin2://game/launch\\?offerIds=([^&\"]+)")]

@@ -6,6 +6,7 @@
 
 - [Running it](#running-it)
 - [The sync menu](#the-sync-menu)
+- [GOG](#gog)
 - [Ubisoft Connect and EA app](#ubisoft-connect-and-ea-app)
 - [Playing and installing from Steam](#playing-and-installing-from-steam)
 - [Installed or not: how it appears in Steam](#installed-or-not-how-it-appears-in-steam)
@@ -18,12 +19,13 @@
 
 Run the sync again when:
 
-- you bought or claimed Epic games: **open Heroic first** so its library refreshes, close it, then sync;
+- you bought or claimed Epic or GOG games: **open Heroic first** so its library refreshes, close it, then sync;
 - you got Ubisoft Connect or EA app games: **open that launcher first**, wait until your library shows, then sync;
 - you installed or uninstalled games: the sync puts them in or takes them out of **Installed**;
 - you moved the exe.
 
-Before syncing, the tool checks the launchers you picked: Heroic (for Epic games), Ubisoft Connect and the EA app.
+Before syncing, the tool checks the launchers you picked: Heroic (signed in to Epic for Epic games, and to GOG for
+GOG games), Ubisoft Connect and the EA app.
 For each one that isn't installed it offers to install it with winget, Windows' own installer (or opens the
 download page when winget isn't there). For one that's installed but never signed in, it offers to open it and
 shows what to do there. Say no and that launcher is skipped for this sync only. When the sync isn't started by
@@ -35,32 +37,35 @@ A typical run (after the menu):
 Checking your launchers
 -----------------------
   [OK] Heroic Games Launcher: ready
+  [OK] Heroic Games Launcher (GOG): ready
   [OK] Ubisoft Connect: ready
   [!!] EA app: not installed. It's needed for your EA games.
     Install EA app now? [Y/n]:
 
 Reading your game libraries
 ---------------------------
-       Syncing: Ubisoft Connect, EA app, Epic Games - every copy from every launcher
+       Syncing: Ubisoft Connect, EA app, Epic Games, GOG - every copy from every launcher
   [OK] Epic library (Heroic): 163 games (12 installed), 1 apps, 1 run by Ubisoft Connect / the EA app, 41 DLC ignored.
+  [OK] GOG library (Heroic): 58 games (3 installed), 9 DLC ignored.
   [OK] Ubisoft Connect: 20 games (1 installed).
   [OK] EA app: 34 games (0 installed).
 
 Finding each game on the Steam Store
 ------------------------------------
-       Looking up 217 games (only new ones take time; answers are remembered)...
-  [OK] 165 of 217 games are also sold on Steam.
+       Looking up 275 games (only new ones take time; answers are remembered)...
+  [OK] 214 of 275 games are also sold on Steam.
 
 What changes in Steam
 ---------------------
-  New games (2):
+  New games (3):
     + SKULL AND BONES™  [Ubisoft Connect]  (not installed yet)
     + Hades  (not installed yet)
+    + Hades (GOG)  [GOG]  (not installed yet)
   Removed (1):
     x Discord (an app, not a game)
   Not added (1):
     - Assassin's Creed Valhalla: already in Steam as "Assassins Creed: Valhalla", a shortcut to its game folder
-  [OK] 2 new, 0 updated, 1 removed, 162 already up to date.
+  [OK] 3 new, 0 updated, 1 removed, 219 already up to date.
 
 Updating Steam
 --------------
@@ -91,12 +96,16 @@ Your own choices stay: a game you hid in Steam stays hidden, and an image you re
 When you start the sync by hand (double-click or a terminal), it asks two questions first:
 
 ```text
-How do you want to sync your games?
-  1. Agree to sync games from Ubisoft Connect
-  2. Agree to sync games from EA App
-  3. Agree to sync games from Epic Games Launcher
-  4. Sync all
-Type the number(s) of your choice, e.g. 1 3, then press Enter [4]:
+Which games do you want in Steam?
+---------------------------------
+  1. Ubisoft Connect games
+  2. EA app games
+  3. Epic Games games (through Heroic)
+  4. GOG games (through Heroic)
+  5. All of them
+
+  Type one or more numbers (for example 1 3) and press Enter.
+  Just Enter keeps your last choice [5]:
 
 Games you already have on Steam, or in more than one launcher:
   1. Sync only games I don't have on Steam (one copy of each game)
@@ -104,9 +113,11 @@ Games you already have on Steam, or in more than one launcher:
 Type 1 or 2, then press Enter [2]:
 ```
 
-- **Several launchers:** type several numbers (`1 3`, `1,3` or `13`). `4` is all three.
+- **Several launchers:** type several numbers (`1 3`, `1,3` or `13`). `5` is all four.
 - **Enter alone** keeps the answer in brackets: your last answer, remembered in
-  `%LOCALAPPDATA%\HeroicSteamSync\settings.json`. The first time it is `4` and `2`, which is what 0.5 did.
+  `%LOCALAPPDATA%\HeroicSteamSync\settings.json`. The first time it is `5` and `2`. "All of them" stays all of them
+  when a launcher is added: if you picked all three launchers before 0.9, GOG is now included too. If you don't use
+  GOG, type `1 2 3` once.
 - **A launcher you don't pick is left as it is:** its games are not added, and the shortcuts an earlier sync made
   for it are not updated or removed.
 - **Epic games run by Ubisoft Connect or the EA app** (bought on Epic, such as SKULL AND BONES™) belong to choice 1
@@ -117,13 +128,13 @@ Type 1 or 2, then press Enter [2]:
 - **Games you have on Steam are left out.** A game counts as "on Steam" when its Steam version (found as for the
   [Steam Store notes](#steam-store-notes)) is one of your Steam games. A shortcut that an earlier sync added for such
   a game is **removed** (with a backup, and listed as `x remove ... (you have it on Steam)`).
-- **One copy of each game** across Epic, Ubisoft Connect, the EA app and the non-Steam games already in your
+- **One copy of each game** across Epic, GOG, Ubisoft Connect, the EA app and the non-Steam games already in your
   library. Copies are the same game when they have the same Steam version or the same title (letters and digits
   only, so `Assassin's Creed® Valhalla` and `Assassins Creed: Valhalla` match). Which copy stays:
   1. a shortcut already in Steam that this tool didn't make (yours, BoilR's...);
   2. an installed copy;
   3. a copy the tool already synced;
-  4. Epic, then Ubisoft Connect, then the EA app.
+  4. Epic, then Ubisoft Connect, then the EA app, then GOG.
 
   The others are skipped (`you also have it from Ubisoft Connect`), or removed if an earlier sync had added them.
 
@@ -144,9 +155,10 @@ With the key, the list comes from Steam's `IPlayerService/GetOwnedGames`, includ
 
 Every copy from every picked launcher gets its own shortcut, as in 0.5. When two launchers have the same game, the
 second copy's name gets its store in brackets, e.g. `Far Cry 3 (Ubisoft Connect)`: Steam identifies a non-Steam
-game by its program and name, so two shortcuts with the same name would collide. A shortcut you or another tool
-made for the same installed game (pointing into its game folder, or BoilR's `uplay://` shortcut) still counts as
-that copy, so it is not added twice.
+game by its program and name, so two shortcuts with the same name would collide. GOG copies come last in this
+order (`Hades (GOG)`), so adding GOG never renames a game an earlier sync added. A shortcut you or another tool
+made for the same installed game (pointing into its game folder, BoilR's `uplay://` shortcut, or a GOG Galaxy
+shortcut) still counts as that copy, so it is not added twice.
 
 ### Without the menu
 
@@ -155,9 +167,36 @@ answers are used. The options `--sources`, `--one-copy` / `--all-copies` and `--
 from the command line, and are remembered too:
 
 ```powershell
-.\HeroicSteamSync.exe --sources epic,ubisoft --one-copy
+.\HeroicSteamSync.exe --sources epic,gog,ubisoft --one-copy
 .\HeroicSteamSync.exe --sources all --all-copies --no-pause
 ```
+
+---
+
+## GOG
+
+Your GOG games come from **Heroic**, signed in to GOG (Heroic's **Log in → GOG**), so you don't need GOG Galaxy.
+They are handled the way Epic games are:
+
+| | GOG |
+|---|---|
+| Games found | Every game of your GOG library, from Heroic's cache `%APPDATA%\heroic\store_cache\gog_library.json` (which Heroic fills from GOG). DLC and Heroic's "Galaxy Common Redistributables" are left out |
+| Installed | The games in Heroic's `%APPDATA%\heroic\gog_store\installed.json`: installed from Heroic, or from Play in Steam |
+| The shortcut runs | `HeroicSteamSync.exe play "heroic://launch?appName=<GOG id>&runner=gog"`, the same program as Epic games. The `heroic://` link is the one Heroic's own "Add to Steam" writes, so Heroic never adds a second shortcut |
+| Play | Installed: through Heroic, and the tool stays running while the game runs, so Steam shows you as playing. Not installed: Heroic installs it ([below](#not-installed-gog-game)) |
+| Images | Steam's library images when the game is sold on Steam; otherwise GOG's vertical cover, wide cover and background, with the title text hidden on the banner |
+| Icon | Steam's icon of the game when it's sold on Steam; otherwise GOG's square icon |
+| Collection | **GOG**. If you already have a normal collection named GOG, the games are added to it and nothing in it is removed |
+| Steam Store note | Found through GOG GamesDB (`gamesdb.gog.com/platforms/gog/external_releases/<GOG id>`), then the Steam Store search |
+
+- **Buy or claim a GOG game:** open Heroic so its GOG library refreshes, close it, then sync.
+- **Games installed with GOG Galaxy** aren't in Heroic's list, so they count as not installed and Play offers to
+  install them again. In Heroic, open the game and choose **Import game** with its folder; Heroic then knows it, and
+  the next sync counts it as installed.
+- **Already in Steam another way:** a shortcut to GOG Galaxy for the game (`GalaxyClient.exe /command=runGame
+  /gameId=<id>`, as BoilR and Playnite make it) or a shortcut into its game folder is kept, the game isn't added a
+  second time, and that shortcut goes in the **GOG** collection.
+- `--direct-heroic` points GOG shortcuts straight at Heroic too (`Heroic.exe --no-gui heroic://...`).
 
 ---
 
@@ -201,7 +240,7 @@ for them. `--include-apps` adds them anyway.
 
 ## Playing and installing from Steam
 
-**Close Heroic before pressing Play in Steam.** Heroic allows only one copy of itself. If it's already open, the
+**Close Heroic before pressing Play in Steam** (Epic and GOG games). Heroic allows only one copy of itself. If it's already open, the
 game is started by that window instead of by Steam's shortcut, and the Steam overlay and Steam Input (controller)
 don't attach (Heroic issue #3619). The tool warns you when this happens and still keeps Steam's "Playing" status.
 
@@ -264,6 +303,36 @@ Press Play on Hades in Steam to start it.
   uninstalled in Heroic, the EA app or Ubisoft Connect move in or out at the next sync.
 - While the download runs, Steam shows you as "Playing" the game, because Steam started the tool.
 
+### Not-installed GOG game
+
+GOG downloads are done by Heroic itself (with gogdl, its GOG downloader), so Play opens Heroic on the game:
+
+```text
+The Witcher 3: Wild Hunt is not installed yet. Heroic installs GOG games: it opens now and asks whether to install it.
+  1. Choose Yes. (If you don't see Heroic, open it from its icon in the system tray, next to the clock.)
+  2. In Heroic's install window, choose the folder and press Install.
+  3. Heroic shows the download. Leave this window open: it notices when the game is installed.
+
+You can also close this window: your next sync then puts The Witcher 3: Wild Hunt in your "Installed" collection.
+
+Waiting for Heroic to install it...
+The Witcher 3: Wild Hunt is installed.
+
+Show The Witcher 3: Wild Hunt in your "Installed" collection now? Steam closes and starts again (about 20 seconds). [Y/n]:
+Closing Steam...
+The Witcher 3: Wild Hunt is now in your "Installed" collection.
+Starting Steam again...
+
+Close Heroic (also from the system tray), then press Play on The Witcher 3: Wild Hunt in Steam to start it.
+```
+
+- **Heroic's question:** Heroic asks "... Is Not Installed, do you wish to Install it?" and opens its own install
+  window, with its folder, language and DLC choices. Heroic also installs what the game needs (Visual C++, ...).
+- **Waiting:** the console checks Heroic's installed list every 3 seconds. If you close Heroic before the game is
+  installed, it stops waiting. Downloading in Heroic without this window open is fine too: sync afterwards.
+- **"Installed" collection:** as for Epic games, the game is put in it right away (Steam restarts, the tool asks
+  first). Then close Heroic and press Play in Steam, so the overlay and controller support attach.
+
 ---
 
 ## Installed or not: how it appears in Steam
@@ -277,15 +346,16 @@ What the tool does instead:
 | Where | What you see |
 |---|---|
 | **Epic Games** collection | All your Epic games |
+| **GOG** collection | All your GOG games (added to your own normal collection named GOG if you have one) |
 | **Ubisoft** and **EA** collections | Your Ubisoft Connect and EA app games. If you already have a normal collection with that name, they are added to it and nothing in it is removed; otherwise the tool creates it. A Ubisoft or EA game bought on Epic stays in **Epic Games** |
 | Your dynamic **Installed** collection (by default) | Only the synced games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Other games you excluded yourself stay excluded |
 | **Steam** collection | Only the games of your Steam account: a dynamic collection (filter: type Games) with every non-Steam shortcut (synced or made by you or another tool) taken out with Steam's "remove from this collection" list. Steam games you buy later appear by themselves; shortcuts added later are taken out on the next sync. Turn it off with `--no-steam-collection` |
 | Other collections of yours, with `--hide-uninstalled-in <name>` | The same, for that collection |
 | Steam's built-in installed filter (left panel, *Ready to play*) | Still all Epic games: Steam has no installed flag for non-Steam games |
 
-Installed status comes from Legendary's `installed.json` in Heroic's folder, so a game installed from Steam or
-from Heroic counts as soon as it's installed. The collections are rewritten when you run the sync, and right after
-an Epic game is installed from Steam (see above): Steam can't be edited while it's running.
+Installed status comes from Legendary's `installed.json` in Heroic's folder (Epic) and Heroic's
+`gog_store\installed.json` (GOG), so a game installed from Steam or from Heroic counts as soon as it's installed. The collections are rewritten when you run the sync, and right after
+an Epic or GOG game is installed from Steam (see above): Steam can't be edited while it's running.
 
 Collections are written to Steam's local collections file, which Steam then syncs to your account, with a
 `version` field the way Steam ROM Manager writes them. Versions 0.2–0.4 also created "Epic Games - Installed" and
@@ -304,7 +374,7 @@ Steam Store
 Steam Store: https://store.steampowered.com/app/384190/
 ```
 
-For a game whose Steam version wasn't found (an Epic exclusive, or a title spelled differently on Steam), it links
+For a game whose Steam version wasn't found (an Epic or GOG exclusive, or a title spelled differently on Steam), it links
 to the Steam Store search for the game's title instead, and the next sync that finds the game replaces it with the
 store page link:
 
@@ -313,8 +383,9 @@ Steam Store
 Steam Store search: https://store.steampowered.com/search/?term=Epic%20Exclusive
 ```
 
-- **Finding the Steam version:** first GOG's public GamesDB, which links each Epic game to its other store
-  releases (the lookup Heroic uses: `gamesdb.gog.com/platforms/epic/external_releases/<Epic id>`). If it doesn't
+- **Finding the Steam version:** first GOG's public GamesDB, which links each Epic and GOG game to its other store
+  releases (the lookup Heroic uses: `gamesdb.gog.com/platforms/epic/external_releases/<Epic id>`, and
+  `platforms/gog/...` with the GOG id). If it doesn't
   know the game, the Steam Store search by title, accepted only on an exact match (case, punctuation and ™/®
   ignored). Ubisoft Connect and EA app games use the title search only.
 - **Remembered:** results are saved in `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json`, so later syncs don't look
@@ -339,5 +410,6 @@ Steam Store search: https://store.steampowered.com/search/?term=Epic%20Exclusive
 Games found on Steam get the small icon Steam shows for them in the library list, so they look like Steam games
 there. The icon's address comes from Steam's public `ICommunityService/GetApps` (no key needed); the image is saved
 as `Steam\userdata\<id>\config\grid\<shortcut id>_icon.jpg` and set as the shortcut's icon. An icon you chose
-yourself in the shortcut's properties is kept. Games not sold on Steam keep Steam's default icon. Turn it off with
+yourself in the shortcut's properties is kept. GOG games not sold on Steam (or without a Steam icon) get GOG's own
+square icon; other games not sold on Steam keep Steam's default icon. Turn it off with
 `--no-icons` (or `--no-art`, which skips every image).
