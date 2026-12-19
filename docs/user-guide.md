@@ -108,12 +108,15 @@ Which games do you want in Steam?
   5. All of them
 
   Type one or more numbers (for example 1 3) and press Enter.
+  Or type R to remove everything this tool added, and restore Steam as it was.
   Just Enter keeps your last choice [5]:
 
-Games you already have on Steam, or in more than one launcher:
-  1. Sync only games I don't have on Steam (one copy of each game)
-  2. Sync multiple copies from different launchers
-Type 1 or 2, then press Enter [2]:
+Games you own more than once
+----------------------------
+  1. Skip games I already have on Steam, and add each game only once
+  2. Add every copy, from every launcher
+
+  Type 1 or 2 and press Enter. Just Enter keeps your last choice [2]:
 ```
 
 - **Several launchers:** type several numbers (`1 3`, `1,3` or `13`). `5` is all four.
