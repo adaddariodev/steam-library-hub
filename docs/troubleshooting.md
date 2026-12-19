@@ -26,6 +26,17 @@
 | A refunded EA game is still added | Delete `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json`, open the EA app, then sync |
 | Play on a Ubisoft Connect / EA app game does nothing | Make sure that launcher is installed and you're signed in to it |
 | `--one-copy` removed a shortcut you wanted | Run with `--all-copies` (or answer 2), or restore it from the backup |
+| `Emulator games: no games found` | Put each system's games in a folder named after it (`snes`, `psx`, `gc`...) inside the folder you chose. See [how to lay out the ROM folder](user-guide.md#how-to-lay-out-the-rom-folder) |
+| `<System>: N games not added, no emulator for it was found` | Install the emulator the message names (for RetroArch, the core it names). If it's installed in a folder the tool didn't look in, sync with `--emulators-folder "<that folder>"`, or pick the folder when the sync asks |
+| `N files not added because the system isn't clear` | Those file types (`.iso`, `.chd`, `.zip`...) are used by several systems. Move them into a folder named after their system |
+| An emulator game is missing, or is in the wrong system | Its folder name isn't one the tool knows: rename the folder to the system's short name (`gba`, `ps2`, `megadrive`...). A game for a system that isn't [in the list](user-guide.md#which-emulator-plays-each-system) isn't added |
+| An emulator game has no artwork | Add a SteamGridDB API key ([how](user-guide.md#artwork-and-icons)). If it still has none, SteamGridDB doesn't know the name: rename the file to the game's usual title, or set the images in Steam yourself (right-click → Manage → Set custom artwork); they are kept |
+| An emulator game has another game's artwork | SteamGridDB had no game with exactly that name and its first answer was a different one. Set the right images in Steam yourself; the tool keeps them |
+| `SteamGridDB refused your API key` | Copy the key again from <https://www.steamgriddb.com/profile/preferences/api> and sync with `--steamgriddb-key <key>` |
+| Play on an emulator game says the file isn't there any more | You moved or renamed it: sync again, and use the new shortcut |
+| Play on an emulator game says no emulator was found | Install the emulator it names, or sync with `--emulators-folder "<its folder>"`, then press Play again |
+| The emulator opens but the game doesn't start, or shows an error | Open the emulator by itself and check its settings: many systems (PlayStation, PS2, Saturn, Sega CD...) need their BIOS files in the emulator's folder, and a RetroArch core may need its own |
+| An emulator game is in Steam twice | Another shortcut (Steam ROM Manager's, for example) points to the same game with a different path, such as another drive letter. Remove one of them |
 
 ---
 
@@ -40,6 +51,11 @@
 - **Ubisoft Connect and EA app:** their games still need their launcher to run. The list of owned games comes from files those
   launchers write for themselves, so an update of theirs can break it until this tool follows. Starting the install
   of a not-installed game (`uplay://install`, `origin2://` with `autoDownload=1`) has not been tested yet.
+- **Emulator games:** only the systems [in the list](user-guide.md#which-emulator-plays-each-system); arcade games
+  (MAME, FinalBurn Neo), PS Vita, DOS and PC-88/98 games aren't added yet. A game's system comes from its folder name,
+  file type or header, so files of a shared type in a mixed folder are left out. Emulator settings (BIOS files,
+  controllers, graphics, save folders) stay the emulator's own. Tested with simulated emulators and ROM folders; the
+  command lines are the ones the emulators document and Steam ROM Manager uses.
 - **"Games you have on Steam"** without a Steam Web API key covers only the games installed or played on this PC.
 - **Same game, different titles:** copies are matched by Steam version or exact title (letters and digits); a game
   sold under different names and not on Steam may be kept twice.

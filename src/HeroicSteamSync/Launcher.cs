@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using HeroicSteamSync.Emulation;
 using HeroicSteamSync.Heroic;
 
 namespace HeroicSteamSync;
@@ -90,6 +91,66 @@ public static partial class Launcher
         if (OperatingSystem.IsWindows()) FreeConsole();
         if (dir is not null) WaitForGame(null, dir, TimeSpan.FromMinutes(3)); // launchers can take a while (updates, sign-in)
         return 0;
+    }
+
+    /// <summary>
+    /// Emulator games (emulator://&lt;system&gt;/&lt;file&gt;): starts the file in the best emulator on this PC for its system,
+    /// from its own folder, and stays alive until the emulator closes, so Steam shows you as playing. The emulators
+    /// the last sync found are tried first; if none of them is there any more, the PC is searched again.
+    /// </summary>
+    public static int PlayEmulator(string link)
+    {
+        var parsed = EmulatorLink.Parse(link) ?? throw new ArgumentException($"Not an emulator game link: {link}");
+        var system = EmulatorCatalog.System(parsed.SystemId)!;
+        var rom = parsed.RomPath;
+        Console.Title = Path.GetFileNameWithoutExtension(rom);
+        if (!File.Exists(rom))
+        {
+            Console.WriteLine($"The game's file isn't there any more: {rom}");
+            Console.WriteLine("If you moved or renamed it, run the sync again: it updates your emulator games in Steam.");
+            Pause();
+            return 1;
+        }
+        var stateDir = SyncOptions.DefaultStateDir();
+        var command = ChooseEmulator(system, stateDir, () =>
+        {
+            var settings = Settings.Load(stateDir);
+            Console.WriteLine($"Looking for an emulator for {system.Name}...");
+            return EmulatorFinder.Find(settings.EmulatorFolders, settings.RomFolders);
+        });
+        if (command is null)
+        {
+            Console.WriteLine($"No emulator for {system.Name} was found on this PC.");
+            Console.WriteLine($"{FoundEmulators.Load(stateDir).Advice(system)}, then press Play again.");
+            Pause();
+            return 1;
+        }
+
+        var psi = new ProcessStartInfo(command.Exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(command.Exe)! };
+        foreach (var a in command.ArgumentsFor(rom)) psi.ArgumentList.Add(a);
+        Process? emulator;
+        try { emulator = Process.Start(psi); }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Console.WriteLine($"Could not start {command.Describe} ({command.Exe}): {ex.Message}");
+            Pause();
+            return 1;
+        }
+        if (OperatingSystem.IsWindows()) FreeConsole(); // nothing more to show; don't leave a window behind the game
+        using (emulator) WaitForGame(emulator, Path.GetDirectoryName(command.Exe), TimeSpan.FromSeconds(30));
+        return 0;
+    }
+
+    /// <summary>The emulator to start a system's games with: from the emulators the last sync found, else from a new search (then saved).</summary>
+    internal static EmulatorCommand? ChooseEmulator(GameSystem system, string stateDir, Func<FoundEmulators> search)
+    {
+        var saved = FoundEmulators.Load(stateDir);
+        if (saved.For(system) is { } known) return known;
+        var fresh = search();
+        if (fresh.Exes.Count == 0) return null;
+        foreach (var (id, exe) in fresh.Exes) saved.Exes[id] = exe;
+        saved.Save(stateDir);
+        return saved.For(system);
     }
 
     private static int PlayThirdParty(HeroicInstall heroic, string appName, string title, string launcher)

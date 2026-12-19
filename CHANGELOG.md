@@ -7,6 +7,24 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+### Added
+- **Emulator games in Steam.** A new menu question (or `--roms <folder>`) lets you choose your folder of ROMs.
+  Every game the tool recognises is added to Steam, for about 35 systems from the NES to the PS3, Wii U and Switch,
+  and goes in a new **Emulator** collection. The system comes from the folder name (`snes`, `psx`,
+  `Nintendo - Game Boy Advance`...), the file type or the file's header. A multi-disc game counts once, and PS3,
+  Wii U and Xbox 360 game folders count as one game each. Names are cleaned of region and version tags.
+- **Play starts the game in its emulator.** The tool finds RetroArch (with its installed cores), Dolphin, PCSX2,
+  DuckStation, PPSSPP, Cemu, RPCS3, Ryujinx, Eden, Citron, Sudachi, suyu, yuzu, Azahar, Lime3DS, Citra, melonDS,
+  mGBA, xemu, Xenia, Flycast, Redream, Project64, Rosalie's Mupen GUI, Mesen and Snes9x in the usual places,
+  EmuDeck's, RetroBat's and LaunchBox's folders, Scoop, winget and Steam, or in a folder you name
+  (`--emulators-folder`). It picks the best one for each system and starts it full screen. For a system without
+  an emulator, the output says what to install.
+- **Artwork and icons from SteamGridDB** for emulator games, with a free API key (`--steamgriddb-key`, or the menu
+  asks). Without a key, or for games SteamGridDB doesn't have, Steam's images are used when the same title is sold
+  on Steam.
+- An emulator game whose file is gone from your ROM folders is removed from Steam at the next sync. Games already
+  in Steam through a Steam ROM Manager shortcut aren't added twice.
+
 ## [0.8.3] - 2026-12-18
 
 ### Added

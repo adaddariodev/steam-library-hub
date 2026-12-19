@@ -1,25 +1,35 @@
 using HeroicSteamSync;
+using HeroicSteamSync.Emulation;
 using HeroicSteamSync.Heroic;
 using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
 
 string Usage = $"""
-HeroicSteamSync {AppInfo.Version} - your games from Epic (via Heroic), Ubisoft Connect and the EA app in Steam.
+HeroicSteamSync {AppInfo.Version} - your games from Epic (via Heroic), Ubisoft Connect, the EA app and emulators in Steam.
 
 Usage:
   HeroicSteamSync [sync] [options]   Add your games to Steam / update them (default command)
   HeroicSteamSync list   [options]   Show the games found in each launcher
   HeroicSteamSync play <link>        What the Steam shortcuts run: heroic:// (installs the Epic game if
-                                     needed, then starts it), uplay:// or origin2:// links
+                                     needed, then starts it), uplay://, origin2:// or emulator:// links
 
-When started by hand, sync first asks which launchers to sync and whether to skip games you already
-have on Steam. Pressing Enter keeps your last answer. These options answer instead:
-  --sources <list>              epic, ubisoft, ea or all, comma separated (menu choices 3, 1, 2, 4)
+When started by hand, sync first asks which launchers to sync, whether to skip games you already
+have on Steam and whether to add emulator games. Pressing Enter keeps your last answer. These options
+answer instead:
+  --sources <list>              epic, ubisoft, ea or all, comma separated (menu choices 3, 1, 2, 4);
+                                add emulators to also add emulator games
   --one-copy                    Only games you don't have on Steam, one copy of each game
   --all-copies                  Every copy from every launcher
   --steam-api-key <key>         Check your whole Steam library (https://steamcommunity.com/dev/apikey);
                                 saved for next time. Without it: the Steam games installed or played on this PC
   --no-menu                     Don't ask; use the last answers (default: all launchers, all copies)
+
+Emulator games (each game in Steam starts its emulator; they go in the "Emulator" collection):
+  --roms <folder>               Add the games in this folder of ROMs (can be repeated); saved
+  --no-emulators                Don't add emulator games (the ones already in Steam stay)
+  --emulators-folder <folder>   Also look for emulators in this folder (can be repeated); saved
+  --steamgriddb-key <key>       Covers, banners, logos and icons from SteamGridDB
+                                (https://www.steamgriddb.com/profile/preferences/api); saved. "" removes it
 
 Sync options:
   --dry-run                     Show what would change; write nothing
@@ -28,7 +38,7 @@ Sync options:
                                 (can be repeated). Your dynamic "Installed" collection is always handled.
   --keep-uninstalled-in-installed  Don't touch your "Installed" collection
   --collection <name>           Name of the collection with all Epic games (default "Epic Games")
-  --no-collection               Don't create or update any collection (Epic Games, Ubisoft, EA)
+  --no-collection               Don't create or update any collection (Epic Games, Ubisoft, EA, Emulator)
   --no-store-notes              Don't add the "Steam Store" link note to the games
   --no-steam-collection         Don't create or update the "Steam" collection (only your Steam games)
   --no-icons                    Don't set the games' Steam icons
@@ -99,6 +109,12 @@ try
     bool allCopiesFlag = Flag("--all-copies");
     string? apiKeyArg = Value("--steam-api-key");
     bool noMenu = Flag("--no-menu");
+    var romsArg = new List<string>();
+    for (string? r; (r = Value("--roms")) is not null;) romsArg.Add(Path.TrimEndingDirectorySeparator(r.Trim().Trim('"')));
+    var emulatorFoldersArg = new List<string>();
+    for (string? f; (f = Value("--emulators-folder")) is not null;) emulatorFoldersArg.Add(Path.TrimEndingDirectorySeparator(f.Trim().Trim('"')));
+    bool noEmulators = Flag("--no-emulators");
+    string? sgdbKeyArg = Value("--steamgriddb-key");
     string? user = Value("--user");
     string? steamPath = Value("--steam-path");
     string? heroicExe = Value("--heroic-exe");
@@ -113,8 +129,9 @@ try
     if (command == "play")
     {
         var link = argsList.FirstOrDefault(a => a.Contains("://", StringComparison.Ordinal));
-        if (link is null) { Console.Error.WriteLine("play needs a heroic://, uplay:// or origin2:// link."); return 1; }
+        if (link is null) { Console.Error.WriteLine("play needs a heroic://, uplay://, origin2:// or emulator:// link."); return 1; }
         if (link.StartsWith("heroic://", StringComparison.Ordinal)) return Launcher.Play(TryHeroic(required: true)!, link);
+        if (link.StartsWith(EmulatorLink.Scheme, StringComparison.OrdinalIgnoreCase)) return Launcher.PlayEmulator(link);
         return Launcher.PlayUrl(link);
     }
 
@@ -123,13 +140,21 @@ try
     if (command == "list")
     {
         var heroicForList = TryHeroic(required: false);
-        var listOptions = new SyncOptions();
+        var saved = Settings.Load(SyncOptions.DefaultStateDir());
+        var listRoms = romsArg.Count > 0 ? romsArg : saved.RomFolders;
+        var listOptions = listRoms.Count == 0 ? new SyncOptions() : new SyncOptions
+        {
+            Sources = new HashSet<GameSource>(SyncOptions.AllSources) { GameSource.Emulator },
+            RomFolders = listRoms,
+            EmulatorFolders = saved.EmulatorFolders.Concat(emulatorFoldersArg).ToList(),
+        };
         using var web = new SteamStore(listOptions.StateDir);
         var all = Sync.ReadLibrary(heroicForList, listOptions, web.Get, out var summary, out _);
         foreach (var g in all.OrderBy(g => g.Source).ThenBy(g => g.Title, StringComparer.OrdinalIgnoreCase))
         {
             string state = g.IsInstalled ? "[installed]" : "[ owned   ]";
-            string extra = g.IsApp ? "  (app, not synced)" : g.FromEpic && g.Source != GameSource.Epic ? $"  (Epic, runs in {LibraryGame.LauncherLabel(g.Source)})" : "";
+            string extra = g.IsApp ? "  (app, not synced)" : g.FromEpic && g.Source != GameSource.Epic ? $"  (Epic, runs in {LibraryGame.LauncherLabel(g.Source)})"
+                : g.Platform is { } platform ? $"  [{platform}]" : "";
             Console.WriteLine($"{state} {LibraryGame.LauncherLabel(g.Source),-15} {g.Title}  ({g.Key}){extra}");
         }
         if (heroicForList is null) Console.WriteLine("Heroic isn't installed, so no Epic games are listed.");
@@ -143,9 +168,13 @@ try
     var settings = Settings.Load(stateDir);
     bool interactive = !noMenu && !Console.IsInputRedirected;
     HashSet<GameSource> sources;
+    var launchersBefore = settings.Sources.Where(x => x != GameSource.Emulator).ToHashSet();
+    if (launchersBefore.Count == 0) launchersBefore = new HashSet<GameSource>(SyncOptions.AllSources);
     if (sourcesArg is not null)
-        sources = Menu.ParseSourceList(sourcesArg) ?? throw new ArgumentException("--sources takes epic, ubisoft, ea or all, comma separated.");
-    else sources = interactive ? Menu.AskSources(settings.Sources, Console.In, Console.Out) : settings.Sources;
+        sources = Menu.ParseSourceList(sourcesArg) ?? throw new ArgumentException("--sources takes epic, ubisoft, ea, all or emulators, comma separated.");
+    else sources = interactive ? Menu.AskSources(launchersBefore, Console.In, Console.Out) : launchersBefore;
+    bool emulatorsAsked = sources.Remove(GameSource.Emulator);
+    if (sources.Count == 0) sources = launchersBefore; // "--sources emulators": the launchers stay as they were
     bool oneCopy = oneCopyFlag ? true
         : allCopiesFlag ? false
         : interactive ? Menu.AskOneCopy(settings.OneCopy, Console.In, Console.Out) : settings.OneCopy;
@@ -155,13 +184,44 @@ try
         var key = Menu.AskSteamApiKey(Console.In, Console.Out);
         if (key is null) settings.SteamApiKeyDeclined = true; else settings.SteamApiKey = key;
     }
-    settings.Sources = sources;
+
+    // ---- emulator games: on or off, and the ROM folders
+    bool emulatorsOn;
+    var romFolders = settings.RomFolders;
+    if (romsArg.Count > 0) { emulatorsOn = true; romFolders = romsArg; }
+    else if (noEmulators) emulatorsOn = false;
+    else if (emulatorsAsked) emulatorsOn = true;
+    else if (interactive)
+        (emulatorsOn, romFolders) = Menu.AskEmulators(settings.Sources.Contains(GameSource.Emulator), settings.RomFolders, Console.In, Console.Out, FolderPicker.Pick);
+    else emulatorsOn = settings.Sources.Contains(GameSource.Emulator);
+    if (emulatorsOn && romFolders.Count == 0)
+    {
+        Ui.Warn("Emulator games: no ROM folder chosen yet, so they are skipped. Run the sync with --roms <folder>.");
+        emulatorsOn = false;
+    }
+    settings.RomFolders = romFolders;
+    foreach (var f in emulatorFoldersArg.Where(f => !settings.EmulatorFolders.Contains(f, StringComparer.OrdinalIgnoreCase)))
+        settings.EmulatorFolders.Add(f);
+    if (sgdbKeyArg is not null) settings.SteamGridDbKey = string.IsNullOrWhiteSpace(sgdbKeyArg) ? null : sgdbKeyArg.Trim();
+    if (emulatorsOn && !noArt && settings.SteamGridDbKey is null && interactive && !settings.SteamGridDbKeyDeclined)
+    {
+        var key = Menu.AskSteamGridDbKey(Console.In, Console.Out);
+        if (key is null) settings.SteamGridDbKeyDeclined = true; else settings.SteamGridDbKey = key;
+    }
+
+    settings.Sources = emulatorsOn ? new HashSet<GameSource>(sources) { GameSource.Emulator } : sources;
     settings.OneCopy = oneCopy;
     if (!dryRun) settings.Save(stateDir);
 
     // ---- are the picked launchers installed and signed in? Offers to install / open them when started by hand.
     sources = Setup.Ensure(sources, s => Setup.Check(s, heroicExe, heroicData, stateDir), Setup.InstallWithWinget,
         s => Setup.Open(s, heroicExe, heroicData), interactive ? Console.In : null, Console.Out);
+    EmulatorLibrary? emulatorGames = null;
+    if (emulatorsOn)
+    {
+        sources.Add(GameSource.Emulator);
+        if (interactive) emulatorGames = FindEmulatorGames(settings, stateDir, dryRun);
+    }
     if (sources.Count == 0)
     {
         Ui.Error("Nothing to sync: none of the launchers you picked is ready. Set one up and run the sync again.");
@@ -195,6 +255,10 @@ try
         Target = target,
         UrlTarget = self,
         StateDir = stateDir,
+        RomFolders = settings.RomFolders,
+        EmulatorFolders = settings.EmulatorFolders,
+        SteamGridDbKey = settings.SteamGridDbKey,
+        Emulators = emulatorGames,
     };
     return await Sync.RunAsync(heroic, steam, steamUser, options);
 }
@@ -206,6 +270,27 @@ catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundExcep
     return 1;
 }
 
+}
+
+// Started by hand: scans the ROM folders now, and when a system's games have no emulator, offers to pick the folder
+// where it is (remembered for next time).
+static EmulatorLibrary FindEmulatorGames(Settings settings, string stateDir, bool dryRun)
+{
+    var scan = RomScanner.Scan(settings.RomFolders);
+    var games = EmulatorLibrary.From(settings.RomFolders, scan, EmulatorFinder.Find(settings.EmulatorFolders, settings.RomFolders));
+    if (games.WithoutEmulator.Count == 0) return games;
+    Ui.Section("Emulators");
+    foreach (var (system, count) in games.WithoutEmulator)
+        Ui.Warn($"{system.Name}: {count} {(count == 1 ? "game" : "games")}, but no emulator for it was found. {games.Emulators.Advice(system)}.");
+    if (!Ui.AskYesNo(Console.In, Console.Out, "Is it on this PC, in a folder the tool didn't look in? Choose that folder now", false)) return games;
+    var folder = Menu.ChooseFolder("Choose the folder of your emulator (or a folder with several emulators in it).", "the emulator's folder",
+        settings.EmulatorFolders.LastOrDefault() ?? "", Console.In, Console.Out, FolderPicker.Pick);
+    if (folder is null) return games;
+    if (!settings.EmulatorFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) settings.EmulatorFolders.Add(folder);
+    if (!dryRun) settings.Save(stateDir);
+    games = EmulatorLibrary.From(settings.RomFolders, scan, EmulatorFinder.Find(settings.EmulatorFolders, settings.RomFolders));
+    foreach (var (system, _) in games.WithoutEmulator) Ui.Warn($"Still no emulator for {system.Name} found there.");
+    return games;
 }
 
 static void WarnIfTemporaryLocation()

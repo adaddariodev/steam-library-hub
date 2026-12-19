@@ -1,3 +1,4 @@
+using HeroicSteamSync.Emulation;
 using HeroicSteamSync.Heroic;
 using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
@@ -49,6 +50,20 @@ public sealed class SyncOptions
     public bool Icons { get; init; } = true;
     public const string UbisoftCollectionName = "Ubisoft";
     public const string EaCollectionName = "EA";
+    public const string EmulatorCollectionName = "Emulator";
+
+    /// <summary>The folders with your ROMs, for emulator games (<see cref="GameSource.Emulator"/> in <see cref="Sources"/>).</summary>
+    public IReadOnlyList<string> RomFolders { get; init; } = Array.Empty<string>();
+    /// <summary>More folders to look for emulators in, before the usual places on this PC.</summary>
+    public IReadOnlyList<string> EmulatorFolders { get; init; } = Array.Empty<string>();
+    /// <summary>SteamGridDB API key: covers, banners, logos and icons for emulator games. Null: only Steam's images, for games sold there.</summary>
+    public string? SteamGridDbKey { get; init; }
+    /// <summary>The emulator games, when the menu already scanned for them; null = scan during the sync.</summary>
+    internal EmulatorLibrary? Emulators { get; init; }
+    /// <summary>Tests turn off the search of this PC for emulators (only <see cref="EmulatorFolders"/> and the ROM folders' neighbours).</summary>
+    internal bool SearchPcForEmulators { get; init; } = true;
+    /// <summary>Tests answer SteamGridDB's requests with this.</summary>
+    internal HttpMessageHandler? SteamGridDbHandler { get; init; }
     /// <summary>
     /// On by default: keep not-installed games out of the user's dynamic collections named "Installed"
     /// (and put them back once installed).
@@ -87,17 +102,20 @@ public sealed record SyncPlan(
 
 public static class Sync
 {
-    private static int StoreOrder(LibraryGame g) => g.FromEpic ? 0 : g.Source switch { GameSource.Epic => 0, GameSource.Ubisoft => 1, _ => 2 };
+    private static int StoreOrder(LibraryGame g) => g.FromEpic ? 0 : g.Source switch { GameSource.Epic => 0, GameSource.Ubisoft => 1, GameSource.EA => 2, _ => 3 };
 
     /// <summary>
     /// Pure planning step: no file or network access, so it can be unit-tested.
     /// <paramref name="steamIds"/>: Steam app id per <see cref="LibraryGame.Id"/>; <paramref name="ownedOnSteam"/>: the
     /// Steam games you have. Both are only used with <see cref="SyncOptions.OneCopy"/>.
     /// <paramref name="ownedUnknown"/>: launchers whose list of owned games couldn't be read; nothing is pruned there.
+    /// <paramref name="emulatorRoms"/>: every game file in your ROM folders (also those without an emulator). An emulator
+    /// shortcut for any other file is removed, even without <see cref="SyncOptions.Prune"/>: its file was deleted or
+    /// moved, or isn't in your ROM folders any more. Null (or emulators in <paramref name="ownedUnknown"/>): none is removed.
     /// </summary>
     public static SyncPlan Plan(IEnumerable<LibraryGame> library, ShortcutsFile shortcuts, SyncOptions o, ShortcutTarget target,
         IReadOnlyDictionary<string, uint>? steamIds = null, IReadOnlySet<uint>? ownedOnSteam = null,
-        IReadOnlySet<GameSource>? ownedUnknown = null)
+        IReadOnlySet<GameSource>? ownedUnknown = null, IReadOnlySet<string>? emulatorRoms = null)
     {
         var urlTarget = o.UrlTarget ?? target;
         ShortcutTarget TargetFor(LibraryGame g) => g.FromEpic ? target : urlTarget;
@@ -151,11 +169,24 @@ public static class Sync
         if (o.OneCopy) ApplyOneCopy(keep, present, shortcuts, accounted, skipped, toRemove,
             steamIds ?? new Dictionary<string, uint>(), ownedOnSteam ?? new HashSet<uint>());
 
+        if (emulatorRoms is not null && o.Sources.Contains(GameSource.Emulator) && ownedUnknown?.Contains(GameSource.Emulator) != true)
+        {
+            const string Prefix = "emulator:";
+            foreach (var (id, e) in managed)
+            {
+                if (accounted.Contains(e) || byId.ContainsKey(id) || !id.StartsWith(Prefix, StringComparison.Ordinal)) continue;
+                if (emulatorRoms.Contains(id[Prefix.Length..])) continue; // still there, its system just has no emulator now
+                accounted.Add(e);
+                toRemove.Add((e, "its file is no longer in your ROM folders"));
+            }
+        }
+
         if (o.Prune)
         {
             foreach (var (id, e) in managed)
             {
                 if (accounted.Contains(e) || byId.ContainsKey(id)) continue;
+                if (id.StartsWith("emulator:", StringComparison.Ordinal)) continue; // handled above
                 var source = id.StartsWith("ubisoft:", StringComparison.Ordinal) ? GameSource.Ubisoft
                     : id.StartsWith("ea:", StringComparison.Ordinal) ? GameSource.EA : GameSource.Epic;
                 if (!o.Sources.Contains(source) || ownedUnknown?.Contains(source) == true) continue;
@@ -204,8 +235,9 @@ public static class Sync
             if (k.Entry is not null) toRemove.Add((k.Entry, reason)); else skipped.Add((k.Game, reason));
         }
 
+        // Emulator games are never "the same game" as a launcher's or a Steam game: they all stay.
         foreach (var k in keep.ToList())
-            if (steamIds.TryGetValue(k.Game.Id, out var sid) && owned.Contains(sid))
+            if (k.Game.Source != GameSource.Emulator && steamIds.TryGetValue(k.Game.Id, out var sid) && owned.Contains(sid))
                 Drop(k, "you have it on Steam");
 
         // Union-find over "same game" keys.
@@ -216,8 +248,9 @@ public static class Sync
             if (g is not null && steamIds.TryGetValue(g.Id, out var sid)) keys.Add("s:" + sid);
             return keys;
         }
-        foreach (var k in keep) items.Add((KeysOf(k.Game, k.Game.Title), k, null));
-        foreach (var (g, e) in present) items.Add((KeysOf(g, g.Title, e.GetString("AppName")), null, e.GetString("AppName")));
+        foreach (var k in keep.Where(k => k.Game.Source != GameSource.Emulator)) items.Add((KeysOf(k.Game, k.Game.Title), k, null));
+        foreach (var (g, e) in present.Where(p => p.Game.Source != GameSource.Emulator))
+            items.Add((KeysOf(g, g.Title, e.GetString("AppName")), null, e.GetString("AppName")));
         var removing = toRemove.Select(r => r.Item1).ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var e in shortcuts.Entries)
             if (!accounted.Contains(e) && !removing.Contains(e) && !keep.Any(k => ReferenceEquals(k.Entry, e)))
@@ -254,6 +287,11 @@ public static class Sync
         {
             string exe = e.GetString("Exe"), lo = e.GetString("LaunchOptions");
             if (ManagedShortcut.IdOf(lo) is not null) continue;
+            if (g.Source == GameSource.Emulator)
+            {
+                if (lo.Contains(g.Key, StringComparison.OrdinalIgnoreCase)) return (e, ", a shortcut to its file (e.g. from Steam ROM Manager)");
+                continue;
+            }
             if (g.FromEpic && HeroicInstall.IsEpicLauncherShortcutFor(exe, lo, g.Key))
                 return (e, " via the Epic launcher (e.g. from BoilR)");
             if (!g.FromEpic && g.Source == GameSource.Ubisoft && ManagedShortcut.IsOtherUbisoftShortcutFor(exe, lo, g.Key))
@@ -272,9 +310,15 @@ public static class Sync
         return path.Equals(dir, StringComparison.OrdinalIgnoreCase) || path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Your games from the launchers: Epic (Heroic), plus Ubisoft Connect and EA app scans for the picked ones.</summary>
+    /// <summary>
+    /// Your games from the launchers: Epic (Heroic), plus Ubisoft Connect and EA app scans for the picked ones, and the
+    /// emulator games in your ROM folders when they are picked (<paramref name="emulators"/>, null otherwise).
+    /// </summary>
     internal static List<LibraryGame> ReadLibrary(HeroicInstall? heroic, SyncOptions o, Func<string, CancellationToken, Task<string?>> httpGet,
-        out string summary, out HashSet<GameSource> ownedUnknown)
+        out string summary, out HashSet<GameSource> ownedUnknown) => ReadLibrary(heroic, o, httpGet, out summary, out ownedUnknown, out _);
+
+    internal static List<LibraryGame> ReadLibrary(HeroicInstall? heroic, SyncOptions o, Func<string, CancellationToken, Task<string?>> httpGet,
+        out string summary, out HashSet<GameSource> ownedUnknown, out EmulatorLibrary? emulators)
     {
         ownedUnknown = new HashSet<GameSource>();
         var lines = new List<string>();
@@ -303,6 +347,14 @@ public static class Sync
                 lines.Add($"{LibraryGame.LauncherLabel(s)}: {others.Count(g => g.Source == s)} games ({others.Count(g => g.Source == s && g.IsInstalled)} installed)." +
                           (ownedUnknown.Contains(s) ? $" Only installed games were found: open {(s == GameSource.EA ? "the EA app" : "Ubisoft Connect")}, " +
                                                       "sign in, wait for your library to show, then sync again to add the others." : ""));
+        emulators = null;
+        if (o.Sources.Contains(GameSource.Emulator))
+        {
+            emulators = o.Emulators ?? EmulatorLibrary.Read(o.RomFolders, o.EmulatorFolders, o.SearchPcForEmulators);
+            library.AddRange(emulators.Games);
+            lines.AddRange(emulators.Lines);
+            if (!emulators.Complete) ownedUnknown.Add(GameSource.Emulator);
+        }
         summary = string.Join(Environment.NewLine, lines);
         return library;
     }
@@ -325,7 +377,8 @@ public static class Sync
     }
 
     public static string Describe(IReadOnlySet<GameSource> sources, bool oneCopy) =>
-        string.Join(", ", new[] { GameSource.Ubisoft, GameSource.EA, GameSource.Epic }.Where(sources.Contains).Select(LibraryGame.LauncherLabel)) +
+        string.Join(", ", new[] { GameSource.Ubisoft, GameSource.EA, GameSource.Epic }.Where(sources.Contains).Select(LibraryGame.LauncherLabel)
+            .Concat(sources.Contains(GameSource.Emulator) ? new[] { "emulator games" } : Array.Empty<string>())) +
         (oneCopy ? " - only games you don't have on Steam, one copy of each" : " - every copy from every launcher");
 
     public static async Task<int> RunAsync(HeroicInstall? heroic, SteamInstall steam, SteamUser user, SyncOptions o)
@@ -337,11 +390,17 @@ public static class Sync
         Ui.Section("Reading your game libraries");
         Ui.Info($"Syncing: {Describe(o.Sources, o.OneCopy)}");
         using var store = new SteamStore(o.StateDir, o.HttpGet);
-        var library = ReadLibrary(heroic, o, store.Get, out var summary, out var ownedUnknown);
-        foreach (var line in summary.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) Ui.Ok(line);
+        var library = ReadLibrary(heroic, o, store.Get, out var summary, out var ownedUnknown, out var emulators);
+        foreach (var line in summary.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (line.StartsWith("[!!] ", StringComparison.Ordinal)) Ui.Warn(line[5..]);
+            else if (line.StartsWith("    ", StringComparison.Ordinal)) Ui.Info(line.Trim());
+            else Ui.Ok(line);
+        }
         Ui.Info($"Steam account folder: {user.AccountId}");
         var libById = library.GroupBy(g => g.Id).ToDictionary(g => g.Key, g => g.First());
-        var picked = library.Where(g => o.Sources.Contains(g.Source) && !g.IsApp).ToList();
+        // Emulator games aren't looked up here: their artwork is found after the plan, and they have no Store note.
+        var picked = library.Where(g => o.Sources.Contains(g.Source) && !g.IsApp && g.Source != GameSource.Emulator).ToList();
 
         // ---- Steam ids (for "one copy", the Steam Store notes and Ubisoft/EA images)
         var steamIds = new System.Collections.Concurrent.ConcurrentDictionary<string, uint>(StringComparer.Ordinal);
@@ -371,9 +430,10 @@ public static class Sync
         }
 
         var shortcuts = ShortcutsFile.Load(user.ShortcutsPath);
-        var plan = Plan(library, shortcuts, o, target, steamIds, owned, ownedUnknown);
+        var plan = Plan(library, shortcuts, o, target, steamIds, owned, ownedUnknown, emulators?.RomPaths);
         ShortcutTarget TargetFor(LibraryGame g) => g.FromEpic ? target : urlTarget;
-        static string Tag(LibraryGame g) => g.Source == GameSource.Epic ? "" : $"  [{LibraryGame.LauncherLabel(g.Source)}]";
+        static string Tag(LibraryGame g) => g.Source == GameSource.Epic ? ""
+            : $"  [{(g.Source == GameSource.Emulator ? g.Platform : LibraryGame.LauncherLabel(g.Source))}]";
 
         Ui.Section("What changes in Steam");
         if (plan.ToAdd.Count > 0)
@@ -445,7 +505,8 @@ public static class Sync
             if (o.CollectionName is { } name)
             {
                 collections.SetOwnCollection(name, epicIds);
-                foreach (var (source, title) in new[] { (GameSource.Ubisoft, SyncOptions.UbisoftCollectionName), (GameSource.EA, SyncOptions.EaCollectionName) })
+                foreach (var (source, title) in new[] { (GameSource.Ubisoft, SyncOptions.UbisoftCollectionName), (GameSource.EA, SyncOptions.EaCollectionName),
+                             (GameSource.Emulator, SyncOptions.EmulatorCollectionName) })
                     if (o.Sources.Contains(source))
                         collections.FillCollection(title, ours.Where(x => x.Id.StartsWith(LibraryGame.SourceKey(source) + ":", StringComparison.Ordinal)).Select(x => x.Entry)
                             .Concat(plan.Present.Where(x => x.Game.Source == source && !x.Game.FromEpic).Select(x => x.Entry))
@@ -474,6 +535,11 @@ public static class Sync
         bool collectionChange = collections?.Changed == true;
 
         // ---- images and icons: grid files, which Steam doesn't overwrite, so they are written while Steam is open
+        if (emulators is not null) emulators.Emulators.Save(o.StateDir); // for Play: which emulator runs each system
+        var emulatorArt = new Dictionary<string, GameArt>(StringComparer.Ordinal);
+        var emulatorGames = known.Where(x => x.Game!.Source == GameSource.Emulator).Select(x => x.Game!).ToList();
+        if (o.Artwork && emulatorGames.Count > 0) await FindEmulatorArtAsync(emulatorGames, o, store, steamIds, emulatorArt);
+
         Ui.Section("Updating Steam");
         var artState = ArtworkState.Load(o.StateDir, user.AccountId);
         if (gridRenames.Count > 0)
@@ -489,6 +555,7 @@ public static class Sync
                 var g = x.Game!;
                 uint id = ShortcutsFile.ShortIdOf(x.Entry);
                 if (g.FromEpic) jobs.Add((id, g.ArtPortrait, g.ArtWide, g.ArtLogo, null, null, null));
+                else if (emulatorArt.TryGetValue(g.Id, out var a)) jobs.Add((id, a.Portrait, a.Wide, a.Logo, a.Hero, null, null));
                 else if (steamIds.TryGetValue(g.Id, out var sid))
                 {
                     var img = SteamStore.LibraryImages(sid);
@@ -509,12 +576,13 @@ public static class Sync
             Ui.Ok(imgLine);
             if (results.Failed > 0) Ui.Warn($"{results.Failed} images could not be downloaded; the next sync tries again.");
 
-            if (o.Icons && await SetIconsAsync(user, known, steamIds, store, art)) shortcutsChange = true;
+            var ownIcons = emulatorArt.Where(a => a.Value.Icon is not null).ToDictionary(a => a.Key, a => new[] { a.Value.Icon! }, StringComparer.Ordinal);
+            if (o.Icons && await SetIconsAsync(user, known, steamIds, ownIcons, store, art)) shortcutsChange = true;
             artState.Save();
         }
 
         // ---- Steam Store notes: worked out now, written while Steam is closed
-        var notes = o.StoreNotes ? PlanStoreNotes(user, known.Select(x => (x.Entry, x.Game!)).ToList(), steamIds) : null;
+        var notes = o.StoreNotes ? PlanStoreNotes(user, known.Where(x => x.Game!.Source != GameSource.Emulator).Select(x => (x.Entry, x.Game!)).ToList(), steamIds) : null;
         bool notesChange = notes is { Writes.Count: > 0 } || notes is { Deletes.Count: > 0 };
 
         // ---- Steam must be closed while we write its files
@@ -622,16 +690,16 @@ public static class Sync
     /// True when a shortcut changed.
     /// </summary>
     private static async Task<bool> SetIconsAsync(SteamUser user, List<(KvNode Entry, string Id, LibraryGame? Game)> known,
-        IReadOnlyDictionary<string, uint> steamIds, SteamStore store, Artwork art)
+        IReadOnlyDictionary<string, uint> steamIds, IReadOnlyDictionary<string, string[]> ownIcons, SteamStore store, Artwork art)
     {
-        var wanted = known.Where(x => steamIds.ContainsKey(x.Game!.Id) && IsOurIcon(user.GridDir, x.Entry)).ToList();
+        var wanted = known.Where(x => (ownIcons.ContainsKey(x.Game!.Id) || steamIds.ContainsKey(x.Game!.Id)) && IsOurIcon(user.GridDir, x.Entry)).ToList();
         if (wanted.Count == 0) return false;
-        var urls = await store.IconUrlsAsync(wanted.Select(x => steamIds[x.Game!.Id]), CancellationToken.None);
+        var urls = await store.IconUrlsAsync(wanted.Where(x => !ownIcons.ContainsKey(x.Game!.Id)).Select(x => steamIds[x.Game!.Id]), CancellationToken.None);
         int set = 0, failed = 0;
         bool changed = false;
         await Parallel.ForEachAsync(wanted, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (x, ct) =>
         {
-            if (!urls.TryGetValue(steamIds[x.Game!.Id], out var candidates)) return;
+            if (!ownIcons.TryGetValue(x.Game!.Id, out var candidates) && !urls.TryGetValue(steamIds[x.Game!.Id], out candidates)) return;
             var (outcome, path) = await art.RefreshIconAsync(ShortcutsFile.ShortIdOf(x.Entry), candidates, ct);
             lock (urls)
             {
@@ -642,6 +710,48 @@ public static class Sync
         Ui.Ok($"Icons: {set} set, {wanted.Count - set - failed} already set or without a Steam icon.");
         if (failed > 0) Ui.Warn($"{failed} icons could not be downloaded; the next sync tries again.");
         return changed;
+    }
+
+    /// <summary>
+    /// Artwork for emulator games: SteamGridDB's covers, banners, logos and icons with a key; for games it doesn't have
+    /// (or without a key), Steam's own images when a game of the same title is sold on Steam.
+    /// </summary>
+    private static async Task FindEmulatorArtAsync(List<LibraryGame> games, SyncOptions o, SteamStore store,
+        System.Collections.Concurrent.ConcurrentDictionary<string, uint> steamIds, Dictionary<string, GameArt> found)
+    {
+        Ui.Section("Finding artwork for your emulator games");
+        var results = new System.Collections.Concurrent.ConcurrentDictionary<string, GameArt>(StringComparer.Ordinal);
+        if (o.SteamGridDbKey is { Length: > 0 } key)
+        {
+            Ui.Info($"Looking up {games.Count} games on SteamGridDB (only new ones take time; answers are remembered)...");
+            using var sgdb = new SteamGridDb(key, o.StateDir, o.RedownloadImages, o.SteamGridDbHandler);
+            await Parallel.ForEachAsync(games, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (g, ct) =>
+            {
+                if (await sgdb.FindAsync(g.Title, ct) is { } art) results[g.Id] = art;
+            });
+            sgdb.Save();
+            if (sgdb.KeyRejected) Ui.Warn("SteamGridDB refused your API key. Check it at https://www.steamgriddb.com/profile/preferences/api " +
+                                          "and run the sync with --steamgriddb-key <key>.");
+            else if (sgdb.RateLimited) Ui.Warn("SteamGridDB asked the tool to slow down; the next sync finds the rest.");
+            Ui.Ok($"SteamGridDB: artwork for {results.Count} of {games.Count} games.");
+        }
+        var rest = games.Where(g => !results.ContainsKey(g.Id)).ToList();
+        if (rest.Count > 0)
+        {
+            await Parallel.ForEachAsync(rest, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (g, ct) =>
+            {
+                if (await store.ResolveAsync(g, ct) is uint id) steamIds[g.Id] = id;
+            });
+            store.Save();
+            int onSteam = rest.Count(g => steamIds.ContainsKey(g.Id));
+            if (onSteam > 0) Ui.Ok($"{onSteam} {(onSteam == 1 ? "game is" : "games are")} also sold on Steam and get Steam's images.");
+            if (o.SteamGridDbKey is null)
+            {
+                Ui.Info("Tip: with a free SteamGridDB API key your emulator games get covers, banners, logos and icons.");
+                Ui.Info("Get one at https://www.steamgriddb.com/profile/preferences/api, then run the sync with --steamgriddb-key <key>.");
+            }
+        }
+        foreach (var (id, art) in results) found[id] = art;
     }
 
     /// <summary>The shortcut has no icon, or one the tool set (grid\&lt;id&gt;_icon.*).</summary>

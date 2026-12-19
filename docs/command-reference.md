@@ -6,7 +6,7 @@
 HeroicSteamSync [sync] [options]    add your games to Steam / update them (default)
 HeroicSteamSync list   [options]    show the games of each launcher: [installed] or [ owned ]
 HeroicSteamSync play <link>         what the Steam shortcuts run: heroic:// (install if needed, then play),
-                                    uplay:// or origin2://
+                                    uplay://, origin2:// or emulator:// (start the game in its emulator)
 HeroicSteamSync --help
 ```
 
@@ -22,7 +22,7 @@ HeroicSteamSync --help
 | `--keep-uninstalled-in-installed` | Don't touch your `Installed` collection |
 | `--collection <name>` | Name of the collection with all Epic games (default `Epic Games`) |
 | `--no-collection` | Don't create or update the "Epic Games", "Ubisoft" and "EA" collections |
-| `--sources <list>` | Which launchers: `epic`, `ubisoft`, `ea` or `all`, comma separated (menu choices 3, 1, 2, 4) |
+| `--sources <list>` | Which launchers: `epic`, `ubisoft`, `ea` or `all`, comma separated (menu choices 3, 1, 2, 4). Add `emulators` to also add [emulator games](user-guide.md#emulator-games) from your saved ROM folders; `--sources emulators` alone keeps the launchers you picked last time |
 | `--one-copy` | Only games you don't have on Steam, one copy of each game (menu choice 1) |
 | `--all-copies` | Every copy from every launcher (menu choice 2) |
 | `--steam-api-key <key>` | Check your whole Steam library for `--one-copy`; saved. `""` removes it |
@@ -36,3 +36,13 @@ HeroicSteamSync --help
 | `--steam-path <dir>` | Steam folder. Default: from the registry (`HKCU\Software\Valve\Steam\SteamPath`), else `C:\Program Files (x86)\Steam` |
 | `--heroic-exe <file>` | Heroic.exe. Default: found from Windows' installed-programs list, then the usual install folders |
 | `--heroic-data <dir>` | Heroic's data folder. Default: `%APPDATA%\heroic` |
+
+| Emulator games option | Effect |
+|---|---|
+| `--roms <folder>` | Add the [emulator games](user-guide.md#emulator-games) in this folder of ROMs, with a folder per system (repeatable; the folders given replace the saved ones). Turns emulator games on; saved |
+| `--no-emulators` | Don't add emulator games. The ones already in Steam stay |
+| `--emulators-folder <folder>` | Also look for emulators in this folder and 4 levels of subfolders, before the usual places (repeatable; added to the saved ones) |
+| `--steamgriddb-key <key>` | Your SteamGridDB API key (<https://www.steamgriddb.com/profile/preferences/api>), for the emulator games' covers, banners, logos and icons; saved. `""` removes it |
+
+`list` also shows your emulator games, with their system (`[SNES]`, `[PS2]`...), once a ROM folder is saved.
+`--no-art` also skips the SteamGridDB lookup.

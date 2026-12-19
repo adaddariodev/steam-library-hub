@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using HeroicSteamSync;
+using HeroicSteamSync.Emulation;
 using HeroicSteamSync.Heroic;
 using HeroicSteamSync.Library;
 using HeroicSteamSync.Steam;
@@ -1231,6 +1232,307 @@ TestAsync("Images: an address without an image falls back to the launcher's cove
     Eq(1, (await art.RefreshAsync(8, "https://steam/tall", null, null, CancellationToken.None, null, "https://ea/tall")).Failed, "a server problem is retried next time, not replaced");
 });
 
+// ---------- Emulator games ----------
+// A ROM folder laid out the way front-ends do (a folder per system), plus files whose header names their system.
+string MakeRomFolder()
+{
+    var roms = Path.Combine(Directory.CreateTempSubdirectory("lib-").FullName, "ROMs"); // its own parent: no emulator folders next to it
+    void F(string rel, byte[]? bytes = null, string? text = null)
+    {
+        var p = Path.Combine(roms, rel.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        if (text is not null) File.WriteAllText(p, text); else File.WriteAllBytes(p, bytes ?? new byte[] { 1, 2, 3 });
+    }
+    F("snes/Super Mario World (USA).sfc");
+    F("snes/Legend of Zelda, The - A Link to the Past (USA).sfc");
+    F("snes/Tetris Attack (USA) [!].smc");
+    F("snes/readme.txt", text: "not a game");
+    F("psx/Final Fantasy VII (USA) (Disc 1).chd"); F("psx/Final Fantasy VII (USA) (Disc 2).chd"); F("psx/Final Fantasy VII (USA) (Disc 3).chd");
+    F("psx/Crash Bandicoot (USA).cue", text: "FILE \"Crash Bandicoot (USA).bin\" BINARY\n  TRACK 01 MODE2/2352\n");
+    F("psx/Crash Bandicoot (USA).bin");
+    F("psx/Metal Gear Solid (USA).m3u", text: "MGS/Metal Gear Solid (USA) (Disc 1).chd\nMGS/Metal Gear Solid (USA) (Disc 2).chd\n");
+    F("psx/MGS/Metal Gear Solid (USA) (Disc 1).chd"); F("psx/MGS/Metal Gear Solid (USA) (Disc 2).chd");
+    F("psx/bios/scph1001.bin");
+    F("psx/.hidden/Secret (USA).chd");
+    F("gb/Tetris (World) (Rev 1).gb"); F("gb/Tetris (Japan).gb");
+    F("Nintendo - Game Boy Advance/Pokemon - Emerald Version (USA, Europe).gba");
+    F("switch/Zelda BOTW [01007EF00011E000][v0].nsp"); F("switch/Zelda BOTW [01007EF00011E800][v786432].nsp");
+    F("Mixed/Metroid Fusion (USA).gba");
+    F("Mixed/Unknown Game.iso", new byte[0x9000]);
+    F("Mixed/README.md", text: "# notes");
+    var gc = new byte[0x9000]; gc[0x1C] = 0xC2; gc[0x1D] = 0x33; gc[0x1E] = 0x9F; gc[0x1F] = 0x3D;
+    F("Mixed/Super Mario Sunshine (USA).iso", gc);
+    var rvz = new byte[0x60]; "RVZ"u8.CopyTo(rvz); rvz[3] = 1; rvz[0x4B] = 2;
+    F("Mixed/Mario Kart Wii (USA).rvz", rvz);
+    F("ps3/Demons Souls/PS3_GAME/USRDIR/EBOOT.BIN");
+    F("ps3/Demons Souls/PS3_GAME/PARAM.SFO", Sfo(("CATEGORY", "DG"), ("TITLE", "Demon's Souls™")));
+    F("ps3/Demons Souls/PS3_GAME/USRDIR/data/other.iso");
+    return roms;
+}
+
+Test("Emulator systems: folder names and file types name the system; shared types need a folder", () =>
+{
+    Eq("snes", EmulatorCatalog.SystemOfFolder("SNES")?.Id);
+    Eq("gba", EmulatorCatalog.SystemOfFolder("Nintendo - Game Boy Advance")?.Id);
+    Eq("ps2", EmulatorCatalog.SystemOfFolder("PlayStation 2")?.Id);
+    Eq("genesis", EmulatorCatalog.SystemOfFolder("megadrive")?.Id);
+    Eq(null, EmulatorCatalog.SystemOfFolder("My Games")?.Id);
+    Eq("snes", EmulatorCatalog.SystemOfExtension(".SFC")?.Id);
+    Eq("switch", EmulatorCatalog.SystemOfExtension(".nsp")?.Id);
+    Eq("gc", EmulatorCatalog.SystemOfExtension(".gcm")?.Id);
+    Eq("wii", EmulatorCatalog.SystemOfExtension(".wbfs")?.Id);
+    foreach (var shared in new[] { ".iso", ".bin", ".chd", ".zip", ".md", ".cue", ".rvz" })
+        Eq(null, EmulatorCatalog.SystemOfExtension(shared)?.Id, shared);
+    foreach (var s in EmulatorCatalog.Systems)
+        foreach (var c in s.Emulators) True(EmulatorCatalog.FindEmulator(c.EmulatorId) is not null, $"{s.Id}: unknown emulator {c.EmulatorId}");
+});
+
+Test("ROM scan: titles, one entry per multi-disc game, cue/bin and m3u, headers, Switch updates, PS3 folders", () =>
+{
+    var roms = MakeRomFolder();
+    var scan = RomScanner.Scan(new[] { roms, Path.Combine(roms, "not-there") });
+    string Games(string system) => string.Join(" | ", scan.Games.Where(g => g.SystemId == system).Select(g => g.Title).Order(StringComparer.Ordinal));
+    Eq("Super Mario World | Tetris Attack | The Legend of Zelda: A Link to the Past", Games("snes"));
+    Eq("Crash Bandicoot | Final Fantasy VII | Metal Gear Solid", Games("psx"), "discs, cue tracks and the bios folder");
+    True(scan.Games.Single(g => g.Title == "Final Fantasy VII").Path.EndsWith("(Disc 1).chd"), "disc 1 starts it");
+    True(scan.Games.Single(g => g.Title == "Crash Bandicoot").Path.EndsWith(".cue"), "the cue sheet, not its track");
+    True(scan.Games.Single(g => g.Title == "Metal Gear Solid").Path.EndsWith(".m3u"), "the playlist, not its discs");
+    Eq("Tetris (Japan) | Tetris (World) (Rev 1)", Games("gb"), "same title twice: file names");
+    Eq("Metroid Fusion | Pokemon: Emerald Version", Games("gba"), "No-Intro folder name and a .gba outside a system folder");
+    Eq("Zelda BOTW", Games("switch"), "the update is left out");
+    Eq("Super Mario Sunshine", Games("gc"), "GameCube disc header");
+    Eq("Mario Kart Wii", Games("wii"), "RVZ disc type");
+    Eq("Demon's Souls™", Games("ps3"), "PS3 game folder, title from PARAM.SFO");
+    True(scan.Games.Single(g => g.SystemId == "ps3").Path.EndsWith("EBOOT.BIN"), "PS3: EBOOT.BIN is opened");
+    Eq(1, scan.Unclear.Count, "the unknown .iso (README.md is not a game)");
+    Eq(1, scan.MissingFolders.Count);
+    Eq(14, scan.Games.Count);
+});
+
+Test("ROM scan: names", () =>
+{
+    Eq("The Legend of Zelda: A Link to the Past", RomScanner.CleanTitle("Legend of Zelda, The - A Link to the Past (USA) (Rev 1)"));
+    Eq("Super Mario Bros. 3", RomScanner.CleanTitle("Super Mario Bros. 3 (USA) [!]"));
+    Eq("The Addams Family", RomScanner.CleanTitle("Addams Family, The (Europe)"));
+    Eq("Sonic the Hedgehog 2", RomScanner.CleanTitle("Sonic_the_Hedgehog_2"));
+    Eq("Pokemon: Yellow Version - Special Pikachu Edition", RomScanner.CleanTitle("Pokemon - Yellow Version - Special Pikachu Edition (USA, Europe) (CGB+SGB Enhanced)"));
+    Eq((2, "Final Fantasy IX (USA)"), RomScanner.DiscOf("Final Fantasy IX (USA) (Disc 2)"));
+    True(RomScanner.IsSwitchUpdateOrDlc("Game [0100ABCD0000E800][v65536]") && !RomScanner.IsSwitchUpdateOrDlc("Game [0100ABCD0000E000][v0]"), "title ids");
+    Eq("Demon's Souls", RomScanner.ParseSfo(Sfo(("TITLE", "Demon's Souls"), ("CATEGORY", "DG")))!["TITLE"]);
+});
+
+Test("Emulator finder: exes in your folders and next to the ROM folder, RetroArch cores, best emulator per system", () =>
+{
+    var root = Directory.CreateTempSubdirectory("fx-").FullName;
+    void Exe(string rel) { var p = Path.Combine(root, rel); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllBytes(p, new byte[] { 0x4D, 0x5A }); }
+    Exe("Tools/RetroArch-Win64/retroarch.exe");
+    Exe("Tools/RetroArch-Win64/cores/snes9x_libretro.dll");
+    Exe("Tools/RetroArch-Win64/cores/mednafen_psx_hw_libretro.dll");
+    Exe("Emulation/Emulators/Dolphin-x64/Dolphin.exe");          // next to the ROM folder (RetroBat / LaunchBox layout)
+    Exe("Emulation/Emulators/duckstation/duckstation-qt-x64-ReleaseLTCG.exe");
+    Directory.CreateDirectory(Path.Combine(root, "Emulation", "roms"));
+    var found = EmulatorFinder.Find(new[] { Path.Combine(root, "Tools") }, new[] { Path.Combine(root, "Emulation", "roms") }, searchThisPc: false);
+    Eq("dolphin,duckstation,retroarch", string.Join(",", found.Exes.Keys.Order(StringComparer.Ordinal)));
+
+    var snes = found.For(EmulatorCatalog.System("snes")!)!;
+    Eq("RetroArch (core snes9x)", snes.Describe);
+    var rom = @"D:\ROMs\snes\Super Mario World (USA).sfc";
+    Eq($"-L|{Path.Combine(Path.GetDirectoryName(found.Exes["retroarch"])!, "cores", "snes9x_libretro.dll")}|{rom}", string.Join("|", snes.ArgumentsFor(rom)));
+    Eq("DuckStation", found.For(EmulatorCatalog.System("psx")!)!.Describe, "the standalone emulator first");
+    Eq("-b|-e|x.rvz", string.Join("|", found.For(EmulatorCatalog.System("wii")!)!.ArgumentsFor("x.rvz")));
+    Eq(null, found.For(EmulatorCatalog.System("genesis")!), "RetroArch without a Genesis core");
+    True(found.Advice(EmulatorCatalog.System("genesis")!).Contains("download the genesis_plus_gx core"), found.Advice(EmulatorCatalog.System("genesis")!));
+    True(found.Advice(EmulatorCatalog.System("ps3")!).StartsWith("Install RPCS3"), found.Advice(EmulatorCatalog.System("ps3")!));
+
+    var state = Directory.CreateTempSubdirectory("state-").FullName;
+    found.Save(state);
+    Eq(found.Exes["dolphin"], FoundEmulators.Load(state).Exes["dolphin"], "remembered for Play");
+    int searches = 0;
+    Eq("Dolphin", Launcher.ChooseEmulator(EmulatorCatalog.System("gc")!, state, () => { searches++; return new FoundEmulators(); })!.Describe);
+    Eq(0, searches, "Play uses what the sync found");
+    Eq(null, Launcher.ChooseEmulator(EmulatorCatalog.System("ps3")!, state, () => { searches++; return new FoundEmulators(); }));
+    Eq(1, searches, "nothing saved for it: the PC is searched again");
+});
+
+Test("Emulator games: only systems with an emulator; the link and shortcut id round-trip", () =>
+{
+    var roms = MakeRomFolder();
+    var emus = Directory.CreateTempSubdirectory("emu-").FullName;
+    Directory.CreateDirectory(Path.Combine(emus, "RetroArch", "cores"));
+    File.WriteAllBytes(Path.Combine(emus, "RetroArch", "retroarch.exe"), new byte[1]);
+    File.WriteAllBytes(Path.Combine(emus, "RetroArch", "cores", "snes9x_libretro.dll"), new byte[1]);
+    var lib = EmulatorLibrary.Read(new[] { roms }, new[] { emus }, searchThisPc: false);
+    Eq(3, lib.Games.Count, "the three SNES games");
+    True(lib.Complete, "folder there");
+    True(lib.Lines[0].StartsWith($"Emulator games ({roms}): 3 games for 1 system"), lib.Lines[0]);
+    True(lib.Lines.Any(l => l.StartsWith("[!!] PlayStation:") && l.Contains("download the swanstation core")), "PS1 needs a core");
+    True(lib.Lines.Any(l => l.StartsWith("[!!] 1 file not added") && l.Contains(".iso")), "unclear file reported");
+    Eq(14, lib.RomPaths.Count, "every game file, also those without an emulator");
+
+    var g = lib.Games.Single(x => x.Title == "Super Mario World");
+    Eq("SNES", g.StoreLabel);
+    Eq($"emulator://snes/{g.Key}", g.LaunchUrl);
+    Eq(("snes", g.Key), EmulatorLink.Parse(g.LaunchUrl)!.Value);
+    Eq(g.Id, ManagedShortcut.IdOf(selfTarget.LaunchOptionsForUrl(g.LaunchUrl)), "the sync recognises its shortcut");
+    Eq(null, EmulatorLink.Parse("emulator://amiga/x.adf"), "unknown system");
+});
+
+Test("Plan: emulator games are added with their system on a name clash, never dropped as \"one copy\", removed when their file is gone", () =>
+{
+    var sf = ShortcutsFile.CreateEmpty();
+    LibraryGame Emu(string system, string label, string path, string title) =>
+        new(GameSource.Emulator, path, title, true, null, EmulatorLink.Make(system, path), Platform: label);
+    var tetrisGb = Emu("gb", "Game Boy", @"D:\ROMs\gb\Tetris.gb", "Tetris");
+    var tetrisNes = Emu("nes", "NES", @"D:\ROMs\nes\Tetris.nes", "Tetris");
+    var smw = Emu("snes", "SNES", @"D:\ROMs\snes\Super Mario World (USA).sfc", "Super Mario World");
+    var o = new SyncOptions { Sources = new HashSet<GameSource> { GameSource.Emulator }, OneCopy = true };
+    var plan = Sync.Plan(new[] { tetrisGb, tetrisNes, smw }, sf, o, selfTarget, new Dictionary<string, uint> { [smw.Id] = 1 }, new HashSet<uint> { 1 });
+    Eq("Super Mario World,Tetris,Tetris (NES)", string.Join(",", plan.ToAdd.Select(plan.NameOf).Order(StringComparer.Ordinal)));
+
+    // Steam ROM Manager's shortcut for the same file: not added twice
+    var srm = ShortcutsFile.NewEntry("Super Mario World", "\"C:\\RetroArch\\retroarch.exe\"", "\"C:\\RetroArch\"",
+        $"-L cores\\snes9x_libretro.dll \"{smw.Key}\"", "", 0);
+    sf.Add(srm);
+    plan = Sync.Plan(new[] { smw }, sf, o, selfTarget);
+    Eq(0, plan.ToAdd.Count);
+    True(plan.Present.Any(p => ReferenceEquals(p.Entry, srm)), "it goes in the Emulator collection");
+
+    // a file that's gone, one whose system has no emulator now, and an unknown ROM folder
+    sf = ShortcutsFile.CreateEmpty();
+    var gone = Emu("gb", "Game Boy", @"D:\ROMs\gb\Gone.gb", "Gone");
+    var noEmu = Emu("psx", "PS1", @"D:\ROMs\psx\Crash.cue", "Crash");
+    foreach (var g in new[] { gone, noEmu }) sf.Add(ShortcutsFile.NewEntry(g.Title, selfTarget.Exe, selfTarget.StartDir, selfTarget.LaunchOptionsForUrl(g.LaunchUrl), "", 0));
+    var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { noEmu.Key };
+    plan = Sync.Plan(Array.Empty<LibraryGame>(), sf, o, selfTarget, emulatorRoms: files);
+    Eq("Gone", string.Join(",", plan.ToRemove.Select(r => r.Entry.GetString("AppName"))));
+    Eq(0, Sync.Plan(Array.Empty<LibraryGame>(), sf, o, selfTarget, ownedUnknown: new HashSet<GameSource> { GameSource.Emulator }, emulatorRoms: files).ToRemove.Count,
+        "ROM folder not there: nothing removed");
+    Eq(0, Sync.Plan(Array.Empty<LibraryGame>(), sf, new SyncOptions(), selfTarget, emulatorRoms: files).ToRemove.Count, "emulator games not picked: left alone");
+});
+
+Test("SteamGridDB answers: the exact title wins, else the first game; images taken down are skipped", () =>
+{
+    var search = """{"success":true,"data":[{"id":1,"name":"Zelda II"},{"id":2,"name":"The Legend of Zelda: A Link to the Past"}]}""";
+    Eq(2, SteamGridDb.PickGame(search, "The Legend of Zelda - A Link to the Past"));
+    Eq(1, SteamGridDb.PickGame(search, "Zelda"));
+    Eq(null, SteamGridDb.PickGame("""{"success":true,"data":[]}""", "x"));
+    Eq("https://cdn2.steamgriddb.com/grid/b.png", SteamGridDb.FirstImage("""{"success":true,"data":[{"url":"https://cdn2.steamgriddb.com/grid/a.png?"},{"url":"https://cdn2.steamgriddb.com/grid/b.png"}]}"""));
+});
+
+Test("Menu: emulator games question, the folder window and the console, remembered settings", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("roms-").FullName;
+    string? Pick(string t, string i) => dir;
+    string? NoWindow(string t, string i) => null;
+    var r = Menu.AskEmulators(false, Array.Empty<string>(), new StringReader("1\n"), TextWriter.Null, Pick);
+    Eq((true, dir), (r.On, r.Folders.Single()));
+    r = Menu.AskEmulators(true, new[] { dir }, new StringReader("\n"), TextWriter.Null, NoWindow);
+    Eq((true, 1), (r.On, r.Folders.Count), "Enter keeps it on");
+    r = Menu.AskEmulators(true, new[] { dir }, new StringReader("3\n"), TextWriter.Null, NoWindow);
+    Eq(false, r.On);
+    r = Menu.AskEmulators(false, Array.Empty<string>(), new StringReader("\n"), TextWriter.Null, Pick);
+    Eq(false, r.On, "off by default");
+    var other = Directory.CreateTempSubdirectory("roms2-").FullName;
+    r = Menu.AskEmulators(true, new[] { dir }, new StringReader($"2\nnot a folder\n{other}\n"), TextWriter.Null, NoWindow);
+    Eq((true, other), (r.On, r.Folders.Single()), "window closed: typed in the console");
+
+    var state = Directory.CreateTempSubdirectory("state-").FullName;
+    var s = new Settings { Sources = new HashSet<GameSource> { GameSource.Epic, GameSource.Emulator }, RomFolders = new() { dir },
+        EmulatorFolders = new() { other }, SteamGridDbKey = "abc" };
+    s.Save(state);
+    var back = Settings.Load(state);
+    True(back.Sources.SetEquals(s.Sources), "sources");
+    Eq(dir, back.RomFolders.Single()); Eq(other, back.EmulatorFolders.Single()); Eq("abc", back.SteamGridDbKey);
+    True(Menu.ParseSourceList("epic,emulators")!.SetEquals(new[] { GameSource.Epic, GameSource.Emulator }), "--sources emulators");
+});
+
+TestAsync("End to end: emulator games get shortcuts, SteamGridDB artwork and icons, and the \"Emulator\" collection; a second run changes nothing", async () =>
+{
+    // web server for the images SteamGridDB points at
+    int port = 20000 + Random.Shared.Next(2000);
+    using var listener = new System.Net.HttpListener();
+    listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+    listener.Start();
+    _ = Task.Run(async () =>
+    {
+        while (listener.IsListening)
+        {
+            System.Net.HttpListenerContext ctx;
+            try { ctx = await listener.GetContextAsync(); } catch { break; }
+            byte[] body = ctx.Request.Url!.AbsolutePath.EndsWith(".png")
+                ? new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0 } : new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1 };
+            ctx.Response.OutputStream.Write(body); ctx.Response.Close();
+        }
+    });
+    var sgdb = new FakeSteamGridDb($"http://127.0.0.1:{port}");
+
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var user = new SteamUser("1", Path.Combine(root, "Steam", "userdata", "1"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    File.Copy(Fixture("collections_synced.json"), user.CollectionsPath);
+    var roms = Path.Combine(root, "ROMs");
+    Directory.CreateDirectory(Path.Combine(roms, "snes"));
+    File.WriteAllBytes(Path.Combine(roms, "snes", "Super Mario World (USA).sfc"), new byte[16]);
+    File.WriteAllBytes(Path.Combine(roms, "snes", "Homebrew Thing.sfc"), new byte[16]);
+    var emus = Path.Combine(root, "Emulators", "RetroArch");
+    Directory.CreateDirectory(Path.Combine(emus, "cores"));
+    File.WriteAllBytes(Path.Combine(emus, "retroarch.exe"), new byte[1]);
+    File.WriteAllBytes(Path.Combine(emus, "cores", "snes9x_libretro.dll"), new byte[1]);
+
+    SyncOptions Options() => new()
+    {
+        StoreNotes = true, Target = selfTarget, SteamRunning = () => false, Sources = new HashSet<GameSource> { GameSource.Emulator },
+        StateDir = Path.Combine(root, "state"), BackupRoot = Path.Combine(root, "b"), ScanLaunchers = (_, _) => new(),
+        RomFolders = new[] { roms }, SearchPcForEmulators = false, SteamGridDbKey = "key", SteamGridDbHandler = sgdb,
+        HttpGet = (_, _) => Task.FromResult<string?>("{}"),
+    };
+    var steam = new SteamInstall(Path.Combine(root, "Steam"));
+    Eq(0, await Sync.RunAsync(null, steam, user, Options()));
+
+    var entries = ShortcutsFile.Load(user.ShortcutsPath).Entries;
+    Eq("Homebrew Thing,Super Mario World", string.Join(",", entries.Select(e => e.GetString("AppName")).Order(StringComparer.Ordinal)));
+    var smw = entries.Single(e => e.GetString("AppName") == "Super Mario World");
+    Eq($"play \"emulator://snes/{Path.Combine(roms, "snes", "Super Mario World (USA).sfc")}\"", smw.GetString("LaunchOptions"));
+    uint id = ShortcutsFile.ShortIdOf(smw);
+    foreach (var slot in new[] { $"{id}p.jpg", $"{id}.jpg", $"{id}_hero.jpg", $"{id}_logo.png", $"{id}_icon.png" })
+        True(File.Exists(Path.Combine(user.GridDir, slot)), $"image {slot}");
+    Eq(Path.Combine(user.GridDir, $"{id}_icon.png"), smw.GetString("icon"), "SteamGridDB's icon on the shortcut");
+    var collection = CollectionValue(File.ReadAllText(user.CollectionsPath), "Emulator");
+    True(collection.Contains(id.ToString()) && collection.Contains(ShortcutsFile.ShortIdOf(entries.Single(e => e.GetString("AppName") == "Homebrew Thing")).ToString()),
+        "both in \"Emulator\"");
+    True(!Directory.Exists(user.NotesDir) || Directory.GetFiles(user.NotesDir).Length == 0, "no Steam Store note for emulator games");
+    Eq(emus, Path.GetDirectoryName(FoundEmulators.Load(Path.Combine(root, "state")).Exes["retroarch"]), "emulators remembered for Play");
+
+    int asked = sgdb.Asked;
+    var shortcutsBefore = File.ReadAllBytes(user.ShortcutsPath);
+    var collectionsBefore = File.ReadAllText(user.CollectionsPath);
+    Eq(0, await Sync.RunAsync(null, steam, user, Options()));
+    Eq(asked, sgdb.Asked, "SteamGridDB answers remembered");
+    True(shortcutsBefore.AsSpan().SequenceEqual(File.ReadAllBytes(user.ShortcutsPath)), "shortcuts unchanged");
+    Eq(collectionsBefore, File.ReadAllText(user.CollectionsPath), "collections unchanged");
+
+    File.Delete(Path.Combine(roms, "snes", "Homebrew Thing.sfc"));
+    Eq(0, await Sync.RunAsync(null, steam, user, Options()));
+    Eq("Super Mario World", string.Join(",", ShortcutsFile.Load(user.ShortcutsPath).Entries.Select(e => e.GetString("AppName"))), "deleted file: shortcut removed");
+    listener.Stop();
+});
+
+static byte[] Sfo(params (string Key, string Value)[] fields)
+{
+    var keys = new List<byte>(); var data = new List<byte>(); var index = new List<byte>();
+    foreach (var (k, v) in fields)
+    {
+        var value = Encoding.UTF8.GetBytes(v + "\0");
+        index.AddRange(BitConverter.GetBytes((ushort)keys.Count)); index.AddRange(BitConverter.GetBytes((ushort)0x0204));
+        index.AddRange(BitConverter.GetBytes(value.Length)); index.AddRange(BitConverter.GetBytes(value.Length)); index.AddRange(BitConverter.GetBytes(data.Count));
+        keys.AddRange(Encoding.ASCII.GetBytes(k + "\0")); data.AddRange(value);
+    }
+    int keyStart = 20 + index.Count, dataStart = keyStart + keys.Count;
+    var head = new List<byte> { 0, (byte)'P', (byte)'S', (byte)'F', 1, 1, 0, 0 };
+    head.AddRange(BitConverter.GetBytes(keyStart)); head.AddRange(BitConverter.GetBytes(dataStart)); head.AddRange(BitConverter.GetBytes(fields.Length));
+    return head.Concat(index).Concat(keys).Concat(data).ToArray();
+}
+
 // ---------- run ----------
 int failed = 0;
 foreach (var (name, body) in tests)
@@ -1266,5 +1568,27 @@ sealed class FakeImages(params string[] known) : HttpMessageHandler
         return Task.FromResult(known.Contains(request.RequestUri!.ToString())
             ? new HttpResponseMessage { Content = new ByteArrayContent(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }) }
             : new HttpResponseMessage(Status));
+    }
+}
+
+/// <summary>Answers SteamGridDB's API: "Super Mario World" is known (with every kind of image), other titles aren't.</summary>
+sealed class FakeSteamGridDb(string images) : HttpMessageHandler
+{
+    public int Asked;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Interlocked.Increment(ref Asked);
+        if (request.Headers.Authorization?.ToString() != "Bearer key") return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized));
+        var url = request.RequestUri!.AbsoluteUri;
+        string body;
+        if (url.Contains("/search/autocomplete/"))
+            body = url.Contains("Super%20Mario%20World") ? """{"success":true,"data":[{"id":42,"name":"Super Mario World"}]}""" : """{"success":true,"data":[]}""";
+        else
+        {
+            var kind = url.Contains("/icons/") ? "icon.png" : url.Contains("/logos/") ? "logo.png" : url.Contains("/heroes/") ? "hero.jpg"
+                : url.Contains("600x900") ? "tall.jpg" : "wide.jpg";
+            body = $$"""{"success":true,"data":[{"id":1,"url":"{{images}}/{{kind}}"}]}""";
+        }
+        return Task.FromResult(new HttpResponseMessage { Content = new StringContent(body) });
     }
 }

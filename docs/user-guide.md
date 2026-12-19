@@ -7,6 +7,7 @@
 - [Running it](#running-it)
 - [The sync menu](#the-sync-menu)
 - [Ubisoft Connect and EA app](#ubisoft-connect-and-ea-app)
+- [Emulator games](#emulator-games)
 - [Playing and installing from Steam](#playing-and-installing-from-steam)
 - [Installed or not: how it appears in Steam](#installed-or-not-how-it-appears-in-steam)
 - [Steam Store notes](#steam-store-notes)
@@ -88,7 +89,8 @@ Your own choices stay: a game you hid in Steam stays hidden, and an image you re
 
 ## The sync menu
 
-When you start the sync by hand (double-click or a terminal), it asks two questions first:
+When you start the sync by hand (double-click or a terminal), it asks two questions first, then whether to add
+your [emulator games](#emulator-games):
 
 ```text
 How do you want to sync your games?
@@ -151,12 +153,13 @@ that copy, so it is not added twice.
 ### Without the menu
 
 The menu is skipped when the input isn't a keyboard (scheduled tasks, scripts) or with `--no-menu`; the last
-answers are used. The options `--sources`, `--one-copy` / `--all-copies` and `--steam-api-key` answer the questions
-from the command line, and are remembered too:
+answers are used. The options `--sources`, `--one-copy` / `--all-copies`, `--steam-api-key`, `--roms` /
+`--no-emulators` and `--steamgriddb-key` answer the questions from the command line, and are remembered too:
 
 ```powershell
 .\HeroicSteamSync.exe --sources epic,ubisoft --one-copy
 .\HeroicSteamSync.exe --sources all --all-copies --no-pause
+.\HeroicSteamSync.exe --roms "D:\ROMs" --steamgriddb-key <your key>
 ```
 
 ---
@@ -196,6 +199,139 @@ Connect has installed the same game, it isn't added a second time from the Ubiso
 **Apps:** Epic sells some apps (Discord, ...). Epic's catalog files them under *software* without the *games*
 category (Legendary's `metadata\<id>.json`), so the sync leaves them out and removes a shortcut an earlier sync made
 for them. `--include-apps` adds them anyway.
+
+---
+
+## Emulator games
+
+The tool can also put the games of the emulators on your PC into Steam: it looks through a folder of ROMs you
+choose, adds every game it recognises as a Steam game, with artwork and an icon when they can be found, and puts
+them all in an **Emulator** collection. **Play** in Steam starts the game in its emulator. The tool doesn't
+download games, BIOS files or emulators: use copies of games you own.
+
+It's off until you turn it on. The menu asks after the launcher questions:
+
+```text
+Emulator games
+--------------
+  Games for the emulators on this PC (RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP...), found in your
+  folder of ROMs, in their own "Emulator" collection.
+  1. Add them (a folder window opens so you can choose the folder with your ROMs)
+  2. Don't add emulator games
+```
+
+Once a folder is chosen, the question offers **1** (that folder again), **2** (another folder) and **3** (none).
+From the command line: `--roms <folder>` turns them on (repeat it for several folders), `--no-emulators` turns
+them off. Both are remembered, like the other answers.
+
+### How to lay out the ROM folder
+
+The way every emulator front-end does (EmuDeck, ES-DE, RetroBat, LaunchBox, Steam ROM Manager): **a folder per
+system**, named after it. Subfolders inside it are fine.
+
+```text
+D:\ROMs
+├─ snes\Super Mario World (USA).sfc
+├─ psx\Final Fantasy VII (USA).m3u           ← plus its three .chd discs
+├─ ps2\God of War (USA).iso
+├─ gc\Super Mario Sunshine (USA).rvz
+└─ Nintendo - Game Boy Advance\Pokemon - Emerald Version (USA, Europe).gba
+```
+
+- **Folder names:** short names (`nes`, `snes`, `n64`, `gb`, `gbc`, `gba`, `nds`, `3ds`, `gc`, `wii`, `wiiu`,
+  `switch`, `psx`, `ps2`, `psp`, `ps3`, `genesis`/`megadrive`, `mastersystem`, `gamegear`, `segacd`, `32x`, `saturn`,
+  `dreamcast`, `pcengine`, `atari2600`, `xbox`, `xbox360`...), full names (`Super Nintendo`, `PlayStation 2`) and
+  No-Intro names (`Nintendo - Game Boy Advance`) all work. Case, spaces and punctuation don't matter.
+- **Outside such folders,** file types that only one system uses are enough (`.sfc`, `.gba`, `.nds`, `.nsp`,
+  `.wbfs`...). For `.iso`, `.rvz`, `.wia`, `.gcz`, `.bin`, `.cue` and `.pbp` the tool reads the file's header, which
+  tells GameCube, Wii, PSP, PS2, Xbox, PS1, Saturn, Sega CD and Genesis games apart. Files it still can't place (a
+  `.chd` or `.zip` in a mixed folder, for example) are counted in the output, with the advice to move them into a
+  system folder.
+- **Multi-disc games count once:** a `.m3u` playlist wins over its discs, a `.cue` or `.gdi` over its track files,
+  and without a playlist disc 1 starts the game.
+- **Game folders:** a PS3 game folder (`PS3_GAME\USRDIR\EBOOT.BIN`, name from its `PARAM.SFO`), a Wii U game
+  folder (`code\*.rpx`, name from `meta\meta.xml`) and an Xbox 360 folder (`default.xex`) are one game each.
+- **Left out:** `bios`, `media`, `images`, `videos`, `manuals`, `saves`, `states`, `cheats`, `updates` and `dlc`
+  folders, hidden folders and folders starting with `.`, and Switch updates and DLC (recognised by their title id).
+- **Names in Steam:** the file's name without region, language and version tags, with a trailing ", The" moved to
+  the front and the first " - " turned into ": ". `Legend of Zelda, The - A Link to the Past (USA) (Rev 1).sfc`
+  becomes **The Legend of Zelda: A Link to the Past**. Two files that would get the same name in one system (two
+  regions of a game) keep their file names; a `.cue` and a `.chd` of the same disc count once. The same game on two
+  systems gets the system in brackets for the second one, e.g. **Tetris (NES)**.
+
+### Which emulator plays each system
+
+The tool looks for these emulators on your PC and picks, for each system, the first one it finds in this order:
+
+| System | Emulators, best first |
+|---|---|
+| NES | RetroArch (Mesen, Nestopia, FCEUmm or QuickNES core), Mesen |
+| SNES | RetroArch (Snes9x, bsnes or Mesen-S core), Snes9x, Mesen |
+| Nintendo 64 | RetroArch (Mupen64Plus-Next or ParaLLEl N64 core), Rosalie's Mupen GUI, Project64 |
+| Game Boy, Game Boy Color | RetroArch (Gambatte, SameBoy, mGBA or Gearboy core), mGBA |
+| Game Boy Advance | RetroArch (mGBA, VBA Next, VBA-M or gpSP core), mGBA |
+| Nintendo DS | melonDS, RetroArch (melonDS DS, melonDS or DeSmuME core) |
+| Nintendo 3DS | Azahar, Lime3DS, Citra, RetroArch (Citra core) |
+| GameCube, Wii | Dolphin, RetroArch (Dolphin core) |
+| Wii U | Cemu |
+| Switch | Ryujinx, Eden, Citron, Sudachi, suyu, yuzu |
+| PlayStation | DuckStation, RetroArch (SwanStation, Beetle PSX HW, PCSX ReARMed or Beetle PSX core) |
+| PlayStation 2 | PCSX2, RetroArch (LRPS2 or Play! core) |
+| PSP | PPSSPP, RetroArch (PPSSPP core) |
+| PlayStation 3 | RPCS3 |
+| Genesis / Mega Drive, Master System, Game Gear, Sega CD, 32X | RetroArch (Genesis Plus GX, PicoDrive or Gearsystem core) |
+| Saturn | RetroArch (Beetle Saturn, Kronos, YabaSanshiro or Yabause core) |
+| Dreamcast | Flycast, RetroArch (Flycast core), Redream |
+| PC Engine and PC Engine CD, Atari 2600 and 7800, Lynx, Jaguar, Neo Geo Pocket, WonderSwan, Virtual Boy, ColecoVision, MSX, 3DO | RetroArch with the matching core (Beetle PCE, Stella, ProSystem, Handy, Virtual Jaguar, Beetle NeoPop, Beetle Cygne, Beetle VB, Gearcoleco, blueMSX, Opera) |
+| Xbox | xemu |
+| Xbox 360 | Xenia |
+
+- **RetroArch counts for a system only with one of its cores installed** (RetroArch's `cores` folder). When none
+  is there, the output says which core to download (RetroArch: *Main Menu → Load Core → Download a Core*).
+- **Where it looks:** the folders you gave with `--emulators-folder`, the folders next to your ROM folder whose name
+  says "emu..." (RetroBat's and LaunchBox's `Emulators` folders), then Program Files, AppData (EmuDeck keeps its
+  emulators in `%APPDATA%\EmuDeck\Emulators`), your user folder, Downloads, Desktop and Documents, the top folders of
+  every drive (`C:\RetroArch-Win64`, `D:\Emulators`...) and their `Games` folders, Scoop and winget packages,
+  Steam's RetroArch, and the install folders in Windows' installed-programs list. Only folders whose name sounds
+  like an emulator are opened, a few levels deep.
+- **A system without an emulator:** its games aren't added, and the output says what to install. When the sync is
+  started by hand, it also offers to pick the folder where your emulator is; that folder is remembered.
+- **What Play runs:** the shortcut runs `HeroicSteamSync.exe play "emulator://<system>/<game file>"`. The tool starts
+  the emulator from its own folder with the game, full screen where the emulator has an option for it (the command
+  lines Steam ROM Manager uses: `retroarch.exe -L cores\<core>_libretro.dll <game>`, `Dolphin.exe -b -e <game>`,
+  `pcsx2-qt.exe <game> -batch -fullscreen -nogui`, `duckstation-qt... -batch -fullscreen <game>`, ...), and stays
+  running until the emulator closes, so Steam shows you as playing and the overlay and Steam Input work. The emulator
+  is chosen when you press Play, from the ones the last sync found (`%LOCALAPPDATA%\HeroicSteamSync\emulators.json`),
+  so a shortcut keeps working when you update or move an emulator; if it's gone, the PC is searched again.
+
+### Artwork and icons
+
+Emulator games aren't sold on Steam, so their images come from **SteamGridDB** (<https://www.steamgriddb.com>), the
+community site Steam ROM Manager, BoilR and Heroic use: a portrait cover, a wide header, a banner (hero), a logo and
+an icon for the library list, static images only, without NSFW or humor ones. It needs a **free API key**:
+
+1. Sign in at <https://www.steamgriddb.com> (with your Steam account).
+2. Open <https://www.steamgriddb.com/profile/preferences/api> and copy your API key.
+3. Paste it when the menu asks (the first time emulator games are on), or run once with
+   `--steamgriddb-key <key>`. It is saved in `settings.json`; `--steamgriddb-key ""` removes it.
+
+Each game is looked up by its name; an exact title match wins, otherwise SteamGridDB's first answer. The answers are
+remembered in `%LOCALAPPDATA%\HeroicSteamSync\steamgriddb.json` (games it doesn't know are asked again after 30
+days, the others after 90 days or with `--redownload-images`). Games SteamGridDB doesn't have, and every game when
+there's no key, get Steam's own images and icon when a game with exactly the same title is sold on Steam. Images
+you change in Steam are kept, as for every other game. Emulator games get no Steam Store note.
+
+### What the sync does with them
+
+- **Collection:** all emulator games go in **Emulator** (added to a normal collection of yours with that name, if
+  you have one). They also count as installed in your **Installed** collection.
+- **A game whose file is gone** (deleted, renamed, moved out of your ROM folders) has its shortcut removed at the
+  next sync, with the usual backup. When a ROM folder isn't there at all (a drive that isn't connected), no emulator
+  game is removed. A game whose system has no emulator any more keeps its shortcut too.
+- **A game already in Steam** through a shortcut of yours or of Steam ROM Manager (its launch options name the same
+  file) isn't added twice; it's only put in the **Emulator** collection.
+- **"Only games I don't have on Steam"** doesn't apply to emulator games: they are always added.
+- **Turning emulator games off** leaves the shortcuts already in Steam as they are, like a launcher you don't pick.
 
 ---
 
@@ -277,6 +413,7 @@ What the tool does instead:
 | Where | What you see |
 |---|---|
 | **Epic Games** collection | All your Epic games |
+| **Emulator** collection | Your [emulator games](#emulator-games), always counted as installed |
 | **Ubisoft** and **EA** collections | Your Ubisoft Connect and EA app games. If you already have a normal collection with that name, they are added to it and nothing in it is removed; otherwise the tool creates it. A Ubisoft or EA game bought on Epic stays in **Epic Games** |
 | Your dynamic **Installed** collection (by default) | Only the synced games that are really installed. The others are excluded with Steam's own "remove from this collection" list; they come back automatically once installed. Other games you excluded yourself stay excluded |
 | **Steam** collection | Only the games of your Steam account: a dynamic collection (filter: type Games) with every non-Steam shortcut (synced or made by you or another tool) taken out with Steam's "remove from this collection" list. Steam games you buy later appear by themselves; shortcuts added later are taken out on the next sync. Turn it off with `--no-steam-collection` |
@@ -339,5 +476,6 @@ Steam Store search: https://store.steampowered.com/search/?term=Epic%20Exclusive
 Games found on Steam get the small icon Steam shows for them in the library list, so they look like Steam games
 there. The icon's address comes from Steam's public `ICommunityService/GetApps` (no key needed); the image is saved
 as `Steam\userdata\<id>\config\grid\<shortcut id>_icon.jpg` and set as the shortcut's icon. An icon you chose
-yourself in the shortcut's properties is kept. Games not sold on Steam keep Steam's default icon. Turn it off with
+yourself in the shortcut's properties is kept. Emulator games get their icon from SteamGridDB when you have a key
+([details](#artwork-and-icons)). Other games not sold on Steam keep Steam's default icon. Turn it off with
 `--no-icons` (or `--no-art`, which skips every image).

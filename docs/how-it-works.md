@@ -23,6 +23,10 @@
  Steam "Play"  ──>  HeroicSteamSync.exe play heroic://launch?appName=<id>&runner=legendary
                       ├─ installed?  yes ──> Heroic.exe --no-gui <link>  (waits until the game ends)
                       └─             no  ──> Heroic's legendary.exe install ... (console) ──> then play
+
+ Steam "Play"  ──>  HeroicSteamSync.exe play emulator://<system>/<game file>
+                      └─ the emulator found for that system (emulators.json), for example
+                         retroarch.exe -L cores\snes9x_libretro.dll <game file>  (waits until it closes)
 ```
 
 ## The sync, step by step
@@ -33,6 +37,10 @@
    third-party store, and image links for every item.
 3. **Read what's installed** from `legendaryConfig\legendary\installed.json`. Heroic's cache only changes when
    Heroic refreshes; this file changes as soon as a game is installed.
+
+   **Emulator games**, when they are on: the ROM folders are scanned (system from the folder name, the file type or
+   the file's header; one entry per multi-disc game) and the emulators are looked for on this PC
+   ([details](user-guide.md#emulator-games)). Each game whose system has an emulator becomes a game to sync.
 4. **Find Steam and the user.** The Steam folder comes from the registry. The user is the only folder under
    `userdata`, or the account marked `MostRecent` in `config\loginusers.vdf`.
 5. **Read `shortcuts.vdf`.** This is Steam's binary KeyValues file of non-Steam games. The parser keeps every field
@@ -46,6 +54,9 @@
    - with "only games I don't have on Steam": skip games you have on Steam and keep one copy of each game
      ([details](user-guide.md#1-only-games-you-dont-have-on-steam));
    - recognise games already added by this tool or by Heroic's "Add to Steam", so nothing is added twice;
+   - emulator games: skip a game whose file is already in the launch options of another shortcut (Steam ROM
+     Manager's, for example); remove the tool's emulator shortcuts whose file is no longer in the ROM folders
+     (never when a ROM folder can't be read);
    - games already in Steam are compared with what a first sync would write: name (Epic's current title),
      program, folder, launch options, overlay and controller switches, and the id that follows from them.
      Anything different is updated; the hidden flag, last-played time and any other field stay as they are.
@@ -55,7 +66,9 @@
 8. **Write `shortcuts.vdf`:** backup first, then write to a temporary file and swap it in, so the file is never
    half-written.
 9. **Images:** for every synced shortcut, download the images it doesn't have yet into `config\grid`
-   (Ubisoft Connect and EA app games: Steam's own library images of their Steam version, or the launcher's own cover):
+   (Ubisoft Connect and EA app games: Steam's own library images of their Steam version, or the launcher's own cover;
+   emulator games: SteamGridDB's images and icon, else Steam's images of a game with exactly the same title,
+   see [Artwork and icons](user-guide.md#artwork-and-icons)):
 
    | File | Steam uses it for | Source (Epic image from Heroic's cache) |
    |---|---|---|
@@ -73,8 +86,8 @@
    - image from before 0.4 (no record yet) → downloaded again once and recorded, as on a first sync.
 
    When a shortcut's id changes, its images and their records are renamed to the new id.
-10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the "Epic Games", "Ubisoft" and "EA"
-    collections (a normal collection of yours named "Ubisoft" or "EA" is added to instead), and update the exclusion list (`removed`) of your dynamic `Installed` collection (and any `--hide-uninstalled-in`
+10. **Collections:** in `cloudstorage\cloud-storage-namespace-1.json`, create or update the "Epic Games", "Ubisoft", "EA"
+    and "Emulator" collections (a normal collection of yours named "Ubisoft" or "EA" is added to instead), and update the exclusion list (`removed`) of your dynamic `Installed` collection (and any `--hide-uninstalled-in`
     ones): not-installed games in, installed games out. For your collections only the game lists,
     timestamp and version change. Only changed entries are rewritten; all
     other entries stay byte-for-byte. Unchanged collections aren't rewritten, so a sync with nothing new
@@ -98,6 +111,19 @@ LaunchOptions  play "heroic://launch?appName=Min&runner=legendary"
 - Steam identifies a shortcut by `crc32(Exe + AppName) | 0x80000000`, the scheme used by Steam ROM Manager, BoilR
   and Heroic. The same number names the images and is listed in collections. Changing the exe path changes the
   id, which is why the tool renames images when that happens.
+
+An emulator game's shortcut runs the same exe, with the system and the game file in the link:
+
+```text
+AppName        Super Mario World
+Exe            "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe"
+StartDir       "C:\Users\me\AppData\Local\HeroicSteamSync"
+LaunchOptions  play "emulator://snes/D:\ROMs\snes\Super Mario World (USA).sfc"
+```
+
+The emulator isn't in the shortcut: `play` picks it from `emulators.json` when the game starts, so updating or
+moving an emulator doesn't break the shortcuts. The game file is what identifies the game: renaming or moving the
+file makes it a new game.
 
 ## How an install is checked
 
@@ -131,7 +157,7 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 | `Library/UbisoftCache.cs`, `Library/EaOwned.cs` | The games you own there, read from each launcher's own files |
 | `Steam/SteamOwnership.cs` | Which Steam games you have (local files or the Steam Web API) |
 | `Sync.cs` | Plans and applies the sync; backups, atomic writes, Steam stop/start, image renames |
-| `Launcher.cs` | `play`: launch through Heroic and wait; console install with progress, checks, prerequisites |
+| `Launcher.cs` | `play`: launch through Heroic and wait; console install with progress, checks, prerequisites; start an emulator game in its emulator |
 | `ShortcutTarget.cs` | What shortcuts point to (this exe, `dotnet` + dll, or Heroic directly) |
 | `Heroic/HeroicInstall.cs` | Finds Heroic; reads the library cache, `installed.json`, default install path; Heroic's link format |
 | `Steam/SteamInstall.cs` | Finds Steam and the user; clean shutdown and start |
@@ -140,6 +166,11 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 | `Steam/Collections.cs` | Edits Steam's collections file |
 | `Artwork.cs` | Image download into `grid` |
 | `SteamStore.cs` | Steam app lookup (GOG GamesDB, Steam Store search) and the Steam notes files |
+| `Emulation/EmulatorCatalog.cs` | The systems (folder names, file types) and the emulators (exe names, command lines, RetroArch cores), best first |
+| `Emulation/RomScanner.cs` | Finds the games in the ROM folders: system from folder, file type or header; multi-disc games; game folders; names |
+| `Emulation/EmulatorFinder.cs` | Finds the emulators on this PC; `emulators.json` |
+| `Emulation/EmulatorLibrary.cs` | ROM scan plus emulators → games to sync; the `emulator://` link |
+| `Emulation/SteamGridDb.cs` | SteamGridDB artwork and icon lookup, and its cache |
 | `ConsoleLog.cs` | `last-sync.log`, and the "Press Enter to close" when started by double-click |
 
 ---
@@ -156,7 +187,9 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 | `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json` | Sync: which Steam app each Epic game is | n/a |
 | `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json` | Sync or `list`: the EA games found so far, per EA account | n/a |
 | `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log` | Every sync: its output | n/a |
-| `%LOCALAPPDATA%\HeroicSteamSync\settings.json` | Sync: your menu answers and Steam Web API key | n/a |
+| `%LOCALAPPDATA%\HeroicSteamSync\settings.json` | Sync: your menu answers, Steam Web API key, ROM folders, emulator folders and SteamGridDB key | n/a |
+| `%LOCALAPPDATA%\HeroicSteamSync\emulators.json` | Sync with emulator games, or `play` of one when its emulator is gone: the emulators found | n/a |
+| `%LOCALAPPDATA%\HeroicSteamSync\steamgriddb.json` | Sync with emulator games and a SteamGridDB key: the images found for each game | n/a |
 | `%APPDATA%\heroic\legendaryConfig\legendary\...` | Installing a game from Steam (through Heroic's legendary.exe) | n/a, this is Heroic's normal data |
 | Your chosen install folder | Installing a game from Steam | n/a |
 

@@ -2,13 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace HeroicSteamSync.Library;
 
-/// <summary>The launcher a game runs through: the three choices of the sync menu.</summary>
-public enum GameSource { Epic, Ubisoft, EA }
+/// <summary>The launcher a game runs through: the three launchers of the sync menu, and the emulators on this PC.</summary>
+public enum GameSource { Epic, Ubisoft, EA, Emulator }
 
 /// <summary>
 /// One game that can become a Steam shortcut, whatever launcher it comes from.
 /// <para><see cref="FromEpic"/>: bought on Epic (in your Heroic library). Such games keep Heroic's link
 /// (heroic://launch?appName=...) even when Ubisoft Connect or the EA app runs them, so Heroic recognises them.</para>
+/// <para>Emulator games: <see cref="Key"/> is the game's file, <see cref="Platform"/> its system ("SNES", "PS2").</para>
 /// </summary>
 public sealed record LibraryGame(
     GameSource Source,
@@ -23,10 +24,11 @@ public sealed record LibraryGame(
     string? ArtPortrait = null,
     string? ArtWide = null,
     string? ArtLogo = null,
-    string? FormerKey = null)
+    string? FormerKey = null,
+    string? Platform = null)
 {
     /// <summary>Identity of the game's shortcut: "epic:&lt;app name&gt;", "ubisoft:&lt;game id&gt;", "ea:&lt;offer id&gt;"
-    /// (content ids for an installed EA game that isn't in your known EA library).</summary>
+    /// (content ids for an installed EA game that isn't in your known EA library), "emulator:&lt;full path of the game's file&gt;".</summary>
     public string Id => FromEpic ? $"epic:{Key}" : $"{SourceKey(Source)}:{Key}";
 
     /// <summary>Separates several former keys in <see cref="FormerKey"/>.</summary>
@@ -39,13 +41,14 @@ public sealed record LibraryGame(
     /// <summary>The first of <see cref="FormerIds"/>, or null.</summary>
     public string? FormerId => FormerIds.FirstOrDefault();
 
-    /// <summary>Where the game was bought, for messages and name clashes.</summary>
-    public string StoreLabel => FromEpic ? "Epic Games" : LauncherLabel(Source);
+    /// <summary>Where the game was bought (an emulator game's system), for messages and name clashes.</summary>
+    public string StoreLabel => FromEpic ? "Epic Games" : Platform ?? LauncherLabel(Source);
 
     public static string LauncherLabel(GameSource s) => s switch
     {
         GameSource.Epic => "Epic Games",
         GameSource.Ubisoft => "Ubisoft Connect",
+        GameSource.Emulator => "Emulators",
         _ => "EA app",
     };
 
@@ -53,6 +56,7 @@ public sealed record LibraryGame(
     {
         GameSource.Epic => "epic",
         GameSource.Ubisoft => "ubisoft",
+        GameSource.Emulator => "emulator",
         _ => "ea",
     };
 
@@ -74,6 +78,8 @@ public static partial class ManagedShortcut
         if (m.Success) return $"ubisoft:{m.Groups[1].Value}";
         m = OurEa().Match(launchOptions);
         if (m.Success) return $"ea:{m.Groups[1].Value}";
+        m = OurEmulator().Match(launchOptions);
+        if (m.Success) return $"emulator:{m.Groups[1].Value}";
         return null;
     }
 
@@ -87,4 +93,6 @@ public static partial class ManagedShortcut
     private static partial Regex OurEa();
     [GeneratedRegex("uplay://launch/(\\d+)")]
     private static partial Regex AnyUbisoft();
+    [GeneratedRegex("(?:^|\\s)play \"emulator://[a-z0-9]+/([^\"]+)\"")]
+    private static partial Regex OurEmulator();
 }

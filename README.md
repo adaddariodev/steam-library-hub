@@ -2,7 +2,7 @@
 
 # Steam Library Hub
 
-**Your Epic Games, Ubisoft Connect and EA app games in your Steam library.**
+**Your Epic Games, Ubisoft Connect and EA app games, and your emulator games, in your Steam library.**
 Install and play them from Steam, without the Epic Games Launcher.
 
 [![SLH](https://img.shields.io/badge/SLH-Steam%20Library%20Hub-1B2F4D?labelColor=0E1A2B&color=3B82F6)](https://github.com/adaddariodev/steam-library-hub)
@@ -27,6 +27,9 @@ your **Steam** library, installed or not, so you can browse, install and play ev
 uses [Heroic Games Launcher](https://heroicgameslauncher.com) (open source, with
 [Legendary](https://github.com/legendary-gl/legendary) inside), so you don't need the Epic Games Launcher.
 
+It can also add the games in your folder of ROMs, each one started in its emulator (RetroArch, Dolphin, PCSX2,
+DuckStation, PPSSPP and more).
+
 It's one small `.exe` (`HeroicSteamSync.exe`) with no .NET install needed. You run it whenever your libraries
 change; it adds what's new and keeps everything up to date.
 
@@ -42,6 +45,9 @@ change; it adds what's new and keeps everything up to date.
   link to the same game on the Steam Store, or a Steam Store search when it isn't sold there.
 - 🧮 **One copy or every copy:** skip the games you already own on Steam and keep one copy of a game you own in
   several launchers, or add every copy (the second one is named with its store).
+- 🕹️ **Emulator games (optional):** choose your folder of ROMs and every game the tool recognises, for about 35
+  systems from the NES to the PS3 and the Switch, is added with SteamGridDB artwork and icons, in an **Emulator**
+  collection. **Play** starts it in the emulator found on your PC. See [Emulator games](docs/user-guide.md#emulator-games).
 
 ### Collections, kept up to date on every sync
 
@@ -49,6 +55,7 @@ change; it adds what's new and keeps everything up to date.
 |---|---|
 | **Epic Games** | All your Epic games |
 | **Ubisoft** / **EA** | Your Ubisoft Connect / EA app games. If you already have a collection with that name, they are added to it |
+| **Emulator** | Your emulator games, when you turn them on |
 | **Steam** | Only the games of your Steam account, with every non-Steam game taken out. New Steam purchases appear by themselves |
 | **Installed** (your own dynamic collection) | Only the games really installed. Steam counts every non-Steam game as installed; this fixes it. An Epic game you install from Steam joins it right away |
 
@@ -83,6 +90,7 @@ change; it adds what's new and keeps everything up to date.
 | **Epic games** | Heroic Games Launcher, signed in to Epic Games | The Epic Games Launcher |
 | **Ubisoft Connect games** | Ubisoft Connect, signed in once on this PC | |
 | **EA app games** | The EA app, signed in, with your Library opened once | |
+| **Emulator games** | Your games in a folder, with a folder per system, and the emulators that play them | Steam ROM Manager. A SteamGridDB API key is free and optional, for their artwork |
 | **Everything** | Steam, Windows 10 or 11 | .NET or any other runtime |
 
 The launchers must stay installed: their games start through them. You don't have to open them before playing,
@@ -135,6 +143,18 @@ The tool reads what these launchers keep on your PC, and their games start throu
 Games you bought on Epic that run through Ubisoft Connect or the EA app also need that launcher installed.
 If you skip this step, the sync just adds the installed games it finds for that launcher, or none.
 
+### 1c. Emulator games (only if you want them)
+
+1. Keep your games in one folder with a folder per system, named as emulator front-ends do: `snes`, `psx`, `ps2`,
+   `gc`, `switch`... (full names like `PlayStation 2` work too). See [how to lay it out](docs/user-guide.md#how-to-lay-out-the-rom-folder).
+2. Install the emulators: RetroArch with the cores you need (*Main Menu → Load Core → Download a Core*), or
+   standalone ones such as Dolphin, PCSX2, DuckStation, PPSSPP, Cemu, RPCS3 or Ryujinx. The tool finds them in the
+   usual places; for any other folder it asks you.
+3. Optional, for their artwork: get a free API key from <https://www.steamgriddb.com/profile/preferences/api>
+   (sign in with Steam). The menu asks for it.
+
+The tool doesn't download games or BIOS files: use copies of games you own.
+
 ### 2. Download the tool
 
 1. Open the [**Releases** page](https://github.com/adaddariodev/steam-library-hub/releases/latest) and download the latest `HeroicSteamSync-<version>-win-x64.exe`.
@@ -150,7 +170,7 @@ Windows SmartScreen may warn the first time, because the exe is not code-signed.
 
 ### 3. First sync
 
-**Double-click `HeroicSteamSync.exe`** and answer the two questions of the [menu](docs/user-guide.md#the-sync-menu) by typing a
+**Double-click `HeroicSteamSync.exe`** and answer the questions of the [menu](docs/user-guide.md#the-sync-menu) by typing a
 number and pressing Enter (Enter alone keeps the choice shown in brackets). It then checks your launchers and helps
 you set up any that's missing (see the shortcut above). If Steam is open, the tool closes it
 cleanly, syncs, and starts it again. The window stays open at the end until you press Enter, so you can read what it did, and the
@@ -164,7 +184,7 @@ From a terminal you can also preview first:
 ```
 
 Steam then shows all your Epic games under **Library → Collections → Epic Games**, your Ubisoft and EA games
-under **Ubisoft** and **EA**, your own Steam games under **Steam**, your **Installed** collection contains only the
+under **Ubisoft** and **EA**, your emulator games under **Emulator**, your own Steam games under **Steam**, your **Installed** collection contains only the
 games that are really installed, and every game has a **Steam Store** note with a link to
 its Steam Store page on its page.
 
@@ -185,7 +205,7 @@ stays the same, the Steam shortcuts keep working without a new sync.
 
 | Guide | What's inside |
 |---|---|
-| [User guide](docs/user-guide.md) | Running the sync, the menu, Ubisoft Connect and EA app, installing and playing from Steam, collections, Steam Store notes |
+| [User guide](docs/user-guide.md) | Running the sync, the menu, Ubisoft Connect and EA app, emulator games, installing and playing from Steam, collections, Steam Store notes |
 | [Command reference](docs/command-reference.md) | Every command and option |
 | [How it works](docs/how-it-works.md) | The sync step by step, what a shortcut contains, the source layout, what it changes on your PC and how to undo it |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and the known limits |
@@ -204,7 +224,9 @@ Released under the [MIT License](LICENSE).
 - [BoilR](https://github.com/PhilipK/BoilR) (MIT/Apache-2.0, © Philip Kristoffersen): the binary `shortcuts.vdf`
   handling, Steam path and user discovery, the clean `steam -shutdown` restart, the collections format and the
   Ubisoft Connect game discovery are ported from it. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-- [Steam ROM Manager](https://github.com/SteamGridDB/steam-rom-manager): the collection `version` handling follows it.
+- [Steam ROM Manager](https://github.com/SteamGridDB/steam-rom-manager): the collection `version` handling follows it,
+  and the emulators' command lines follow its emulator presets.
+- [SteamGridDB](https://www.steamgriddb.com): artwork and icons of emulator games, through its public API.
 - [NSGTT](https://github.com/Phalk/nsgtt-non-steam-game-time-tracker) (file naming of notes for non-Steam games) and
   [SteamyNotes](https://github.com/pengd0t/SteamyNotes) (note layout and link markup): the Steam Store notes follow them.
 - [GOG GamesDB](https://gamesdb.gog.com) links Epic games to their Steam versions.
@@ -215,5 +237,6 @@ Released under the [MIT License](LICENSE).
 
 > [!NOTE]
 > Steam Library Hub is an independent project. It is not affiliated with, endorsed by or sponsored by Valve,
-> Epic Games, Ubisoft, Electronic Arts or the Heroic Games Launcher project. All product names, logos and
+> Epic Games, Ubisoft, Electronic Arts, the Heroic Games Launcher project, SteamGridDB, any console maker or any
+> emulator project. All product names, logos and
 > trademarks belong to their owners.
