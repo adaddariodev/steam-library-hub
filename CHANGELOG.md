@@ -7,6 +7,12 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+### Changed
+- **The README is now a complete user manual:** requirements, a step-by-step setup (including the "Installed"
+  collection), the menu questions, playing and installing, emulator games, keeping the library up to date,
+  running the sync on a schedule, updating, removing everything, privacy, limits and troubleshooting, each in its
+  own section. The user guide shows the menu as it reads now.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added
