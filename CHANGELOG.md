@@ -7,6 +7,10 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+### Added
+- **Ko-fi donations:** a Ko-fi button in the README and a Sponsor button on the GitHub page. Donating is optional
+  and unlocks nothing: the program stays free.
+
 ### Changed
 - **The README is now a complete user manual:** requirements, a step-by-step setup (including the "Installed"
   collection), the menu questions, playing and installing, emulator games, keeping the library up to date,
