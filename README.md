@@ -19,6 +19,8 @@ browsed, installed and played from Steam.
 [Command reference](docs/command-reference.md) ·
 [Troubleshooting](docs/troubleshooting.md)
 
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/adaddariodev)
+
 </div>
 
 ---
