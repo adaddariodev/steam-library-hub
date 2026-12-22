@@ -8,4 +8,4 @@
 *.vdf     binary
 
 # Test fixtures are compared byte-for-byte
-tests/HeroicSteamSync.Tests/Fixtures/** -text
+tests/SteamLibraryHub.Tests/Fixtures/** -text

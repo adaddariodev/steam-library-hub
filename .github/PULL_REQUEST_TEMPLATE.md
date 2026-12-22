@@ -8,7 +8,7 @@
 
 ## Checklist
 
-- [ ] `dotnet build` has no warnings and `dotnet run --project tests/HeroicSteamSync.Tests` passes
+- [ ] `dotnet build` has no warnings and `dotnet run --project tests/SteamLibraryHub.Tests` passes
 - [ ] Tests added or updated for changed behaviour
 - [ ] Documentation (`README.md` or `docs/`) updated if behaviour or options changed
 - [ ] A line added under `[Unreleased]` in `CHANGELOG.md`

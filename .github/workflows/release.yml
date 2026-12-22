@@ -1,7 +1,7 @@
 name: Build and release
 
-# Every push to main is built and tested. A GitHub Release with HeroicSteamSync.exe is created
-# only when <Version> in src/HeroicSteamSync/HeroicSteamSync.csproj is new (no tag v<Version> yet),
+# Every push to main is built and tested. A GitHub Release with SteamLibraryHub.exe is created
+# only when <Version> in src/SteamLibraryHub/SteamLibraryHub.csproj is new (no tag v<Version> yet),
 # and then only that newest release is kept. Builds are not stored as Actions artifacts, so they
 # never use the account's Actions storage quota. To publish a new version: bump <Version>, push to main.
 
@@ -33,9 +33,9 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          [xml]$proj = Get-Content src/HeroicSteamSync/HeroicSteamSync.csproj
+          [xml]$proj = Get-Content src/SteamLibraryHub/SteamLibraryHub.csproj
           $version = ($proj.Project.PropertyGroup | Where-Object { $_.Version } | Select-Object -First 1).Version
-          if (-not $version) { throw "No <Version> in HeroicSteamSync.csproj" }
+          if (-not $version) { throw "No <Version> in SteamLibraryHub.csproj" }
           $tag = "v$version"
           $exists = [bool](git tag --list $tag)
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -45,17 +45,17 @@ jobs:
           else         { Write-Host "New version ${version}: will be released as ${tag}." }
 
       - name: Test
-        run: dotnet run --project tests/HeroicSteamSync.Tests -c Release
+        run: dotnet run --project tests/SteamLibraryHub.Tests -c Release
 
       - name: Publish single-file exe
-        run: dotnet publish src/HeroicSteamSync -c Release -r win-x64 -o publish
+        run: dotnet publish src/SteamLibraryHub -c Release -r win-x64 -o publish
 
       - name: Smoke test the exe
         shell: pwsh
         run: |
-          ./publish/HeroicSteamSync.exe --help
+          ./publish/SteamLibraryHub.exe --help
           if ($LASTEXITCODE -ne 0) { throw "exe failed to start" }
-          Get-Item publish/HeroicSteamSync.exe | Select-Object Name, Length
+          Get-Item publish/SteamLibraryHub.exe | Select-Object Name, Length
 
       # Runs the real, trimmed exe on Windows against a fake Steam + Heroic: catches anything the unit tests can't
       # (trimming, Windows APIs). The Steam Store note uses the live GOG GamesDB, so a network hiccup only warns.
@@ -65,15 +65,15 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP "e2e"
           $cfg = "$root\Steam\userdata\123\config"
           New-Item -ItemType Directory -Force "$cfg\cloudstorage", "$root\heroic\store_cache", "$root\heroic\legendaryConfig\legendary", "$root\heroic\gog_store" | Out-Null
-          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/shortcuts.vdf "$cfg\shortcuts.vdf"
-          Copy-Item tests/HeroicSteamSync.Tests/Fixtures/collections_synced.json "$cfg\cloudstorage\cloud-storage-namespace-1.json"
+          Copy-Item tests/SteamLibraryHub.Tests/Fixtures/shortcuts.vdf "$cfg\shortcuts.vdf"
+          Copy-Item tests/SteamLibraryHub.Tests/Fixtures/collections_synced.json "$cfg\cloudstorage\cloud-storage-namespace-1.json"
           Set-Content "$root\heroic\store_cache\legendary_library.json" '{"library":[{"app_name":"Curry","title":"ABZU","is_installed":false,"install":{"is_dlc":false},"runner":"legendary"}]}'
           Set-Content "$root\heroic\store_cache\gog_library.json" '{"games":[{"app_name":"gog-redist","title":"Galaxy Common Redistributables","is_installed":true,"install":{"is_dlc":true},"runner":"gog"},{"app_name":"1207664643","title":"The Witcher 3: Wild Hunt","is_installed":false,"install":{"is_dlc":false},"runner":"gog"}]}'
           Set-Content "$root\heroic\gog_store\installed.json" '{"installed":[]}'
           New-Item -ItemType File "$root\Heroic.exe" | Out-Null
 
           # --no-menu: no questions, defaults (all launchers, every copy)
-          ./publish/HeroicSteamSync.exe --no-menu --no-pause --no-art --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic"
+          ./publish/SteamLibraryHub.exe --no-menu --no-pause --no-art --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic"
           if ($LASTEXITCODE -ne 0) { throw "sync exited with $LASTEXITCODE" }
 
           if (-not (Select-String -Path "$cfg\shortcuts.vdf" -SimpleMatch -Quiet 'play "heroic://launch?appName=Curry&runner=legendary"')) { throw "ABZU shortcut missing" }
@@ -87,7 +87,7 @@ jobs:
 
           # second run: nothing left to change
           # the menu's answers given as options
-          ./publish/HeroicSteamSync.exe --sources all --all-copies --no-pause --no-art --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic" | Tee-Object -Variable second
+          ./publish/SteamLibraryHub.exe --sources all --all-copies --no-pause --no-art --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic" | Tee-Object -Variable second
           if ($LASTEXITCODE -ne 0) { throw "second sync exited with $LASTEXITCODE" }
           if (-not ($second -match '0 new, 0 updated, 0 removed')) { throw "second run still found changes" }
 
@@ -95,7 +95,7 @@ jobs:
           New-Item -ItemType Directory -Force "$root\ROMs\snes", "$root\Emulators\RetroArch\cores" | Out-Null
           Set-Content "$root\ROMs\snes\Super Mario World (USA).sfc" 'rom'
           New-Item -ItemType File "$root\Emulators\RetroArch\retroarch.exe", "$root\Emulators\RetroArch\cores\snes9x_libretro.dll" | Out-Null
-          ./publish/HeroicSteamSync.exe --no-menu --no-pause --no-art --roms "$root\ROMs" --emulators-folder "$root\Emulators" --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic"
+          ./publish/SteamLibraryHub.exe --no-menu --no-pause --no-art --roms "$root\ROMs" --emulators-folder "$root\Emulators" --steam-path "$root\Steam" --heroic-exe "$root\Heroic.exe" --heroic-data "$root\heroic"
           if ($LASTEXITCODE -ne 0) { throw "emulator sync exited with $LASTEXITCODE" }
           if (-not (Select-String -Path "$cfg\shortcuts.vdf" -SimpleMatch -Quiet 'play "emulator://snes/')) { throw "emulator game shortcut missing" }
           if (-not (Select-String -Path "$cfg\cloudstorage\cloud-storage-namespace-1.json" -SimpleMatch -Quiet 'heroicsync-RW11bGF0b3I')) { throw "Emulator collection missing" }
@@ -106,11 +106,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          Copy-Item publish/HeroicSteamSync.exe "HeroicSteamSync-${{ steps.version.outputs.version }}-win-x64.exe"
+          Copy-Item publish/SteamLibraryHub.exe "SteamLibraryHub-${{ steps.version.outputs.version }}-win-x64.exe"
           gh release create "${{ steps.version.outputs.tag }}" `
-            "HeroicSteamSync-${{ steps.version.outputs.version }}-win-x64.exe" `
+            "SteamLibraryHub-${{ steps.version.outputs.version }}-win-x64.exe" `
             --target "${{ github.sha }}" `
-            --title "HeroicSteamSync ${{ steps.version.outputs.version }}" `
+            --title "Steam Library Hub ${{ steps.version.outputs.version }}" `
             --generate-notes
 
       # Keep only the newest release (the one just created).
