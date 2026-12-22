@@ -36,13 +36,9 @@ browsed, installed and played from Steam.
 | **EA app** | Read from the EA app's files on your PC | EA app |
 | **Emulator games** (optional) | Found in your folder of ROMs, for 37 systems from the NES to the PS3 and the Switch | The emulators that play them (RetroArch, Dolphin, PCSX2...) |
 
-It is one `.exe` file (`HeroicSteamSync.exe`) that needs no installation and no .NET runtime. You run it once to
+It is one `.exe` file (`SteamLibraryHub.exe`) that needs no installation and no .NET runtime. You run it once to
 add your games, then again whenever your libraries change: each run adds what's new and brings everything else up
 to date.
-
-> [!NOTE]
-> The program file is still called `HeroicSteamSync.exe`, the project's original name. Steam Library Hub and
-> HeroicSteamSync are the same program.
 
 ## Contents
 
@@ -119,9 +115,9 @@ them, but you don't need to open them before playing.
 
 ## Quick start
 
-1. **Download** `HeroicSteamSync-<version>-win-x64.exe` from the
+1. **Download** `SteamLibraryHub-<version>-win-x64.exe` from the
    [latest release](https://github.com/adaddariodev/steam-library-hub/releases/latest).
-2. **Move it to a permanent folder**, such as `%LOCALAPPDATA%\HeroicSteamSync`, not Downloads. Steam starts your
+2. **Move it to a permanent folder**, such as `%LOCALAPPDATA%\SteamLibraryHub`, not Downloads. Steam starts your
    games through this file, so it must stay where it is.
 3. **Double-click it** and answer the menu (or just press Enter to accept the suggested answers).
 4. If a launcher is missing or signed out, say **Y** and follow the steps it shows.
@@ -135,10 +131,10 @@ The rest of this page explains each step and everything you can do afterwards.
 ### 1. Download the program
 
 1. Open the [**Releases** page](https://github.com/adaddariodev/steam-library-hub/releases/latest) and download
-   `HeroicSteamSync-<version>-win-x64.exe`. Only the newest release is kept there.
-2. Create a permanent folder for it, for example `%LOCALAPPDATA%\HeroicSteamSync`
-   (`C:\Users\<you>\AppData\Local\HeroicSteamSync`), and move the file there. You can rename it to
-   `HeroicSteamSync.exe`.
+   `SteamLibraryHub-<version>-win-x64.exe`. Only the newest release is kept there.
+2. Create a permanent folder for it, for example `%LOCALAPPDATA%\SteamLibraryHub`
+   (`C:\Users\<you>\AppData\Local\SteamLibraryHub`), and move the file there. You can rename it to
+   `SteamLibraryHub.exe`.
 
 > [!IMPORTANT]
 > **The folder matters.** Every game the program adds to Steam starts through this `.exe`, at this exact path.
@@ -201,7 +197,7 @@ installed. Any capitalisation of the name works. If you skip this step, the sync
 
 ### 4. Run your first sync
 
-**Double-click `HeroicSteamSync.exe`.** A console window opens and:
+**Double-click `SteamLibraryHub.exe`.** A console window opens and:
 
 1. **Asks the [menu](#the-sync-menu) questions.** Type a number and press Enter. Enter alone keeps the answer
    shown in brackets.
@@ -212,14 +208,14 @@ installed. Any capitalisation of the name works. If you skip this step, the sync
 5. **Updates Steam.** If Steam is open, the program closes it cleanly, writes the changes and starts it again.
 
 The window stays open until you press Enter, so you can read what was done. The same text is saved in
-`%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`.
+`%LOCALAPPDATA%\SteamLibraryHub\last-sync.log`.
 
 To preview the changes first, run it from a terminal (PowerShell) with `--dry-run`:
 
 ```powershell
-cd "$env:LOCALAPPDATA\HeroicSteamSync"
-.\HeroicSteamSync.exe --dry-run   # shows what would change in Steam; changes nothing
-.\HeroicSteamSync.exe             # does it
+cd "$env:LOCALAPPDATA\SteamLibraryHub"
+.\SteamLibraryHub.exe --dry-run   # shows what would change in Steam; changes nothing
+.\SteamLibraryHub.exe             # does it
 ```
 
 A typical first run ends like this:
@@ -429,7 +425,7 @@ Run the sync again whenever something changes:
 | You bought a **Ubisoft Connect** or **EA app** game | Open that launcher and wait until your library shows (for the EA app, open the Library page), then sync |
 | You installed or uninstalled a game outside Steam | Sync, to update your **Installed** collection |
 | You added or removed ROMs | Sync |
-| You moved `HeroicSteamSync.exe` | Sync from the new place |
+| You moved `SteamLibraryHub.exe` | Sync from the new place |
 
 Every sync is a full sync that only writes what's out of date. If nothing changed, it doesn't even close Steam.
 
@@ -442,7 +438,7 @@ You can run the sync on a schedule with Windows Task Scheduler. Use `--no-menu` 
 `--no-pause` (don't wait for Enter at the end). For example, every day at 4 AM:
 
 ```powershell
-schtasks /Create /TN "Steam Library Hub" /SC DAILY /ST 04:00 /TR "\"$env:LOCALAPPDATA\HeroicSteamSync\HeroicSteamSync.exe\" --no-menu --no-pause"
+schtasks /Create /TN "Steam Library Hub" /SC DAILY /ST 04:00 /TR "\"$env:LOCALAPPDATA\SteamLibraryHub\SteamLibraryHub.exe\" --no-menu --no-pause"
 ```
 
 > [!WARNING]
@@ -455,10 +451,10 @@ schtasks /Create /TN "Steam Library Hub" /SC DAILY /ST 04:00 /TR "\"$env:LOCALAP
 Double-clicking the program is all most people need. From a terminal you can also run:
 
 ```text
-HeroicSteamSync.exe [sync] [options]    Add your games to Steam and update them (the default)
-HeroicSteamSync.exe list                Show the games found in each launcher, installed or owned
-HeroicSteamSync.exe restore [options]   Remove everything the program added (see "Removing everything")
-HeroicSteamSync.exe --help              Show every option
+SteamLibraryHub.exe [sync] [options]    Add your games to Steam and update them (the default)
+SteamLibraryHub.exe list                Show the games found in each launcher, installed or owned
+SteamLibraryHub.exe restore [options]   Remove everything the program added (see "Removing everything")
+SteamLibraryHub.exe --help              Show every option
 ```
 
 The options you're most likely to use:
@@ -478,8 +474,8 @@ The options you're most likely to use:
 Answers given as options are remembered, like menu answers:
 
 ```powershell
-.\HeroicSteamSync.exe --sources epic,gog,ubisoft --one-copy
-.\HeroicSteamSync.exe --roms "D:\ROMs" --steamgriddb-key <your key>
+.\SteamLibraryHub.exe --sources epic,gog,ubisoft --one-copy
+.\SteamLibraryHub.exe --roms "D:\ROMs" --steamgriddb-key <your key>
 ```
 
 Every option, the exit codes and the advanced settings (custom Steam or Heroic folders, artwork, collections) are in
@@ -493,13 +489,26 @@ the [command reference](docs/command-reference.md).
 Your shortcuts keep working without a new sync, because the path stays the same. Your answers and settings are
 kept. See the [changelog](CHANGELOG.md) for what's new.
 
+### Updating from HeroicSteamSync (0.10.0 or older)
+
+Up to version 0.10.0 the program was called `HeroicSteamSync.exe`. To switch:
+
+1. Put `SteamLibraryHub.exe` in its permanent folder and run a sync. Your settings are carried over by themselves,
+   and every game in Steam now starts with the new program. Artwork, Favorites, hidden games and your own
+   collections are kept.
+2. Then delete `HeroicSteamSync.exe`. If the new program isn't in the old folder `%LOCALAPPDATA%\HeroicSteamSync`,
+   you can delete that folder too.
+
+If several Steam accounts use the program on this PC, sync each of them (`--user <id>`) before deleting the old file.
+If you run the sync from Windows Task Scheduler, change the task to the new file.
+
 ## Removing everything
 
 To take out of Steam everything the program ever added, type **R** at the first menu question, or run:
 
 ```powershell
-.\HeroicSteamSync.exe restore --dry-run   # list what would be removed; change nothing
-.\HeroicSteamSync.exe restore             # list it, ask, then remove it
+.\SteamLibraryHub.exe restore --dry-run   # list what would be removed; change nothing
+.\SteamLibraryHub.exe restore             # list it, ask, then remove it
 ```
 
 It lists what it found and asks before changing anything (Enter means no).
@@ -510,13 +519,13 @@ It lists what it found and asks before changing anything (Enter means no).
 | Its collections (Epic Games, GOG, Ubisoft, EA, Emulator, Steam) | Your own collections, such as **Installed**: only the program's games are taken out of them |
 | The artwork and icons of its games | Non-Steam games you added yourself or with another tool |
 | Its "Steam Store" notes | Your own notes |
-| Its data folder `%LOCALAPPDATA%\HeroicSteamSync` (settings, API keys, log, backups) | `HeroicSteamSync.exe` itself, the launchers, your emulators and ROMs, and every installed game |
+| Its data folder `%LOCALAPPDATA%\SteamLibraryHub` (settings, API keys, log, backups) | `SteamLibraryHub.exe` itself, the launchers, your emulators and ROMs, and every installed game |
 
 Before removing anything, it saves a backup of every file it changes or deletes in your **Documents** folder,
 named `Steam Library Hub backup <date>.zip`, with a `How to undo.txt` inside. To get your games back, simply run
 the sync again.
 
-**To uninstall Steam Library Hub completely:** run the restore, then delete `HeroicSteamSync.exe`. Uninstall
+**To uninstall Steam Library Hub completely:** run the restore, then delete `SteamLibraryHub.exe`. Uninstall
 Heroic, Ubisoft Connect or the EA app from Windows Settings if you no longer need them.
 
 Full details: [Removing everything](docs/user-guide.md#removing-everything-steam-as-it-was).
@@ -529,8 +538,8 @@ Full details: [Removing everything](docs/user-guide.md#removing-everything-steam
   artwork and icons, and the Steam Store notes. Steam must be closed while the game list, collections and notes
   change, which is why the sync restarts it.
 - Before each change, Steam's game list and collections file are backed up to
-  `%LOCALAPPDATA%\HeroicSteamSync\backups\<date-time>\`.
-- Its own files (settings, remembered lookups, the log) are in `%LOCALAPPDATA%\HeroicSteamSync`.
+  `%LOCALAPPDATA%\SteamLibraryHub\backups\<date-time>\`.
+- Its own files (settings, remembered lookups, the log) are in `%LOCALAPPDATA%\SteamLibraryHub`.
 - Nothing runs in the background between syncs, and nothing is added to Windows' startup.
 
 **What it sends over the internet**
@@ -546,7 +555,7 @@ It never asks for your passwords. It contacts only public services, to find each
 | The stores' and Steam's image servers | Download covers, backgrounds, logos and icons |
 
 Your Steam Web API key and SteamGridDB key are saved in plain text in
-`%LOCALAPPDATA%\HeroicSteamSync\settings.json`, readable by your Windows account. Run the program with
+`%LOCALAPPDATA%\SteamLibraryHub\settings.json`, readable by your Windows account. Run the program with
 `--steam-api-key ""` or `--steamgriddb-key ""` to delete them. Never share that file or the keys.
 
 ## Known limits
@@ -572,7 +581,7 @@ More: [known limits](docs/troubleshooting.md#known-limits).
 
 ## Troubleshooting
 
-First, read `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`: it has the full output of the last sync. The most
+First, read `%LOCALAPPDATA%\SteamLibraryHub\last-sync.log`: it has the full output of the last sync. The most
 common problems:
 
 | Problem | What to do |
@@ -588,12 +597,12 @@ common problems:
 | `Several Steam users found` | Run with `--user <id>`, the folder name under `Steam\userdata` |
 | An Epic copy is added although you own the game on Steam | Add a [Steam Web API key](#the-sync-menu) so the program knows your whole Steam library |
 | An emulator game is missing | Put it in a folder named after its system (`snes`, `psx`, `gc`...) and check that its emulator is installed |
-| You want Steam back as it was | Type **R** in the menu, or run `HeroicSteamSync.exe restore` |
+| You want Steam back as it was | Type **R** in the menu, or run `SteamLibraryHub.exe restore` |
 
 Every known problem and its fix: [troubleshooting guide](docs/troubleshooting.md).
 
 **Still stuck?** Open a [bug report](https://github.com/adaddariodev/steam-library-hub/issues/new?template=bug_report.yml)
-with your version (the first line of `HeroicSteamSync.exe --help`) and the relevant part of the log. Remove
+with your version (the first line of `SteamLibraryHub.exe --help`) and the relevant part of the log. Remove
 anything personal from the log first, and never post your API keys.
 
 ## Documentation

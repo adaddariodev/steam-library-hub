@@ -20,17 +20,17 @@
     ├─ installed.json  ───────────────────┼───┤
     └─ user.json (Epic sign-in)           │   └──>  userdata\<id>\config\cloudstorage\
                                           │          cloud-storage-namespace-1.json         (collections)
-                              HeroicSteamSync.exe sync
+                              SteamLibraryHub.exe sync
 
- Steam "Play"  ──>  HeroicSteamSync.exe play heroic://launch?appName=<id>&runner=legendary
+ Steam "Play"  ──>  SteamLibraryHub.exe play heroic://launch?appName=<id>&runner=legendary
                       ├─ installed?  yes ──> Heroic.exe --no-gui <link>  (waits until the game ends)
                       └─             no  ──> Heroic's legendary.exe install ... (console) ──> then play
 
- Steam "Play"  ──>  HeroicSteamSync.exe play heroic://launch?appName=<GOG id>&runner=gog
+ Steam "Play"  ──>  SteamLibraryHub.exe play heroic://launch?appName=<GOG id>&runner=gog
                       ├─ installed?  yes ──> Heroic.exe --no-gui <link>  (waits until the game ends)
                       └─             no  ──> Heroic.exe <link> (Heroic asks and installs; the console waits)
 
- Steam "Play"  ──>  HeroicSteamSync.exe play emulator://<system>/<game file>
+ Steam "Play"  ──>  SteamLibraryHub.exe play emulator://<system>/<game file>
                       └─ the emulator found for that system (emulators.json), for example
                          retroarch.exe -L cores\snes9x_libretro.dll <game file>  (waits until it closes)
 ```
@@ -88,7 +88,7 @@
     | `<id>_logo.png` | Logo over the banner | Epic logo, or a transparent 1×1 image that hides the title text |
 
     Every image is checked on every sync. The tool records what it wrote in each slot (a SHA-256 hash and the
-    source address, in `%LOCALAPPDATA%\HeroicSteamSync\artwork-<user>.json`):
+    source address, in `%LOCALAPPDATA%\SteamLibraryHub\artwork-<user>.json`):
     - missing image → downloaded;
     - image the tool wrote, source unchanged → left as is (no download);
     - image the tool wrote, Epic's image changed → downloaded again;
@@ -110,8 +110,8 @@
 
 ```text
 AppName        Hades
-Exe            "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe"
-StartDir       "C:\Users\me\AppData\Local\HeroicSteamSync"
+Exe            "C:\Users\me\AppData\Local\SteamLibraryHub\SteamLibraryHub.exe"
+StartDir       "C:\Users\me\AppData\Local\SteamLibraryHub"
 LaunchOptions  play "heroic://launch?appName=Min&runner=legendary"
 ```
 
@@ -133,8 +133,8 @@ An emulator game's shortcut runs the same exe, with the system and the game file
 
 ```text
 AppName        Super Mario World
-Exe            "C:\Users\me\AppData\Local\HeroicSteamSync\HeroicSteamSync.exe"
-StartDir       "C:\Users\me\AppData\Local\HeroicSteamSync"
+Exe            "C:\Users\me\AppData\Local\SteamLibraryHub\SteamLibraryHub.exe"
+StartDir       "C:\Users\me\AppData\Local\SteamLibraryHub"
 LaunchOptions  play "emulator://snes/D:\ROMs\snes\Super Mario World (USA).sfc"
 ```
 
@@ -161,7 +161,7 @@ legendary.exe install <id> -y --platform Windows --base-path <folder> --skip-dlc
 
 ## Source layout
 
-All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
+All paths are under [`src/SteamLibraryHub`](../src/SteamLibraryHub).
 
 | File | Role |
 |---|---|
@@ -201,20 +201,21 @@ All paths are under [`src/HeroicSteamSync`](../src/HeroicSteamSync).
 | `Steam\userdata\<id>\config\shortcuts.vdf` | Sync, when games are added, updated or removed | Yes |
 | `Steam\userdata\<id>\config\cloudstorage\cloud-storage-namespace-1.json` | Sync, when a collection changes | Yes |
 | `Steam\userdata\<id>\config\grid\<id>*.png/jpg` | Sync: images written or refreshed; renamed when an id changes | No. Images you replaced in Steam are never overwritten |
-| `%LOCALAPPDATA%\HeroicSteamSync\artwork-<id>.json` | Sync: which image the tool wrote in each slot | n/a |
+| `%LOCALAPPDATA%\SteamLibraryHub\artwork-<id>.json` | Sync: which image the tool wrote in each slot | n/a |
 | `Steam\userdata\<id>\2371090\remote\notes_shortcut_<name>` | Sync: the Steam Store note is added or updated | No. Only the tool's own note changes; your notes in the file stay |
-| `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json` | Sync: which Steam app each game is | n/a |
-| `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json` | Sync or `list`: the EA games found so far, per EA account | n/a |
-| `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log` | Every sync: its output | n/a |
-| `%LOCALAPPDATA%\HeroicSteamSync\settings.json` | Sync: your menu answers, Steam Web API key, ROM folders, emulator folders and SteamGridDB key | n/a |
-| `%LOCALAPPDATA%\HeroicSteamSync\emulators.json` | Sync with emulator games, or `play` of one when its emulator is gone: the emulators found | n/a |
-| `%LOCALAPPDATA%\HeroicSteamSync\steamgriddb.json` | Sync with emulator games and a SteamGridDB key: the images found for each game | n/a |
+| `%LOCALAPPDATA%\SteamLibraryHub\steam-appids.json` | Sync: which Steam app each game is | n/a |
+| `%LOCALAPPDATA%\SteamLibraryHub\ea-library.json` | Sync or `list`: the EA games found so far, per EA account | n/a |
+| `%LOCALAPPDATA%\SteamLibraryHub\last-sync.log` | Every sync: its output | n/a |
+| `%LOCALAPPDATA%\SteamLibraryHub\settings.json` | Sync: your menu answers, Steam Web API key, ROM folders, emulator folders and SteamGridDB key | n/a |
+| `%LOCALAPPDATA%\SteamLibraryHub\emulators.json` | Sync with emulator games, or `play` of one when its emulator is gone: the emulators found | n/a |
+| `%LOCALAPPDATA%\SteamLibraryHub\steamgriddb.json` | Sync with emulator games and a SteamGridDB key: the images found for each game | n/a |
 | `%APPDATA%\heroic\legendaryConfig\legendary\...` | Installing an Epic game from Steam (through Heroic's legendary.exe) | n/a, this is Heroic's normal data |
 | Your chosen install folder | Installing a game from Steam | n/a |
 
-Backups go to `%LOCALAPPDATA%\HeroicSteamSync\backups\<date-time>\`.
+Backups go to `%LOCALAPPDATA%\SteamLibraryHub\backups\<date-time>\`. Up to 0.10.0 the folder was
+`%LOCALAPPDATA%\HeroicSteamSync`: its files are copied to the new one on the first run.
 
-**Remove everything the tool added:** run `HeroicSteamSync.exe restore` (or type R in the menu). It undoes every
+**Remove everything the tool added:** run `SteamLibraryHub.exe restore` (or type R in the menu). It undoes every
 row of the table above except the last two, for every launcher, and keeps a zip of what it removed; see
 [the user guide](user-guide.md#removing-everything-steam-as-it-was).
 **Undo one sync:** close Steam, copy `shortcuts.vdf` (and `cloud-storage-namespace-1.json`) from the backup folder
@@ -230,12 +231,12 @@ launcher or feature is covered as long as it follows these rules:
 
 | What | Recognised by |
 |---|---|
-| Shortcuts | They start this program (`HeroicSteamSync*.exe`, the running exe, or `dotnet` with `HeroicSteamSync.dll`). A shortcut in Heroic's own format (`heroic://` without this program) counts only when the tool kept images for it (`artwork-<id>.json`) |
+| Shortcuts | They start this program (`SteamLibraryHub*.exe`, or `HeroicSteamSync*.exe` up to 0.10.0, the running exe, or `dotnet` with `SteamLibraryHub.dll`). A shortcut in Heroic's own format (`heroic://` without this program) counts only when the tool kept images for it (`artwork-<id>.json`) |
 | Collections | Their key starts with `user-collections.heroicsync-` (made with `Collections.SetOwnCollection`, `SetOwnDynamicCollection` or `FillCollection`); also the library shelves that show them |
 | Games in your collections | Ids of the removed shortcuts, of the slots in `artwork-<id>.json` and of the games in the tool's own collections, unless a shortcut that stays has the same id |
 | Images | `grid\<id>p`, `<id>`, `<id>_hero`, `<id>_logo`, `<id>_icon` (any image type), `<id>.json` and `.tmp` leftovers, for the ids above |
 | Notes | The note with id `heroicsync-steam-store` |
-| Files | Everything in `%LOCALAPPDATA%\HeroicSteamSync` except `.exe`, `.dll`, `.pdb` and `HeroicSteamSync.*` files, and `*.heroicsync.tmp` next to Steam's files |
+| Files | Everything in `%LOCALAPPDATA%\SteamLibraryHub` except `.exe`, `.dll`, `.pdb` and `SteamLibraryHub.*` files, and `*.heroicsync.tmp` next to Steam's files |
 
 So: start new shortcuts through this program, make collections with those helpers, and keep any file the tool
 writes in `SyncOptions.StateDir`. Anything else needs its own step in `Restore.cs`.

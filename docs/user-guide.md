@@ -121,7 +121,7 @@ Games you own more than once
 
 - **Several launchers:** type several numbers (`1 3`, `1,3` or `13`). `5` is all four.
 - **Enter alone** keeps the answer in brackets: your last answer, remembered in
-  `%LOCALAPPDATA%\HeroicSteamSync\settings.json`. The first time it is `5` and `2`. "All of them" stays all of them
+  `%LOCALAPPDATA%\SteamLibraryHub\settings.json`. The first time it is `5` and `2`. "All of them" stays all of them
   when a launcher is added: if you picked all three launchers before 0.9, GOG is now included too. If you don't use
   GOG, type `1 2 3` once.
 - **A launcher you don't pick is left as it is:** its games are not added, and the shortcuts an earlier sync made
@@ -175,9 +175,9 @@ answers are used. The options `--sources`, `--one-copy` / `--all-copies`, `--ste
 `--no-emulators` and `--steamgriddb-key` answer the questions from the command line, and are remembered too:
 
 ```powershell
-.\HeroicSteamSync.exe --sources epic,gog,ubisoft --one-copy
-.\HeroicSteamSync.exe --sources all --all-copies --no-pause
-.\HeroicSteamSync.exe --roms "D:\ROMs" --steamgriddb-key <your key>
+.\SteamLibraryHub.exe --sources epic,gog,ubisoft --one-copy
+.\SteamLibraryHub.exe --sources all --all-copies --no-pause
+.\SteamLibraryHub.exe --roms "D:\ROMs" --steamgriddb-key <your key>
 ```
 
 ---
@@ -191,7 +191,7 @@ They are handled the way Epic games are:
 |---|---|
 | Games found | Every game of your GOG library, from Heroic's cache `%APPDATA%\heroic\store_cache\gog_library.json` (which Heroic fills from GOG). DLC and Heroic's "Galaxy Common Redistributables" are left out |
 | Installed | The games in Heroic's `%APPDATA%\heroic\gog_store\installed.json`: installed from Heroic, or from Play in Steam |
-| The shortcut runs | `HeroicSteamSync.exe play "heroic://launch?appName=<GOG id>&runner=gog"`, the same program as Epic games. The `heroic://` link is the one Heroic's own "Add to Steam" writes, so Heroic never adds a second shortcut |
+| The shortcut runs | `SteamLibraryHub.exe play "heroic://launch?appName=<GOG id>&runner=gog"`, the same program as Epic games. The `heroic://` link is the one Heroic's own "Add to Steam" writes, so Heroic never adds a second shortcut |
 | Play | Installed: through Heroic, and the tool stays running while the game runs, so Steam shows you as playing. Not installed: Heroic installs it ([below](#not-installed-gog-game)) |
 | Images | Steam's library images when the game is sold on Steam; otherwise GOG's vertical cover, wide cover and background, with the title text hidden on the banner |
 | Icon | Steam's icon of the game when it's sold on Steam; otherwise GOG's square icon |
@@ -214,7 +214,7 @@ They are handled the way Epic games are:
 | | Ubisoft Connect | EA app |
 |---|---|---|
 | Games found | All the games you own (see below), plus installed ones: `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>` with an existing `InstallDir`, named by the `Uplay Install <id>` uninstall entry (as BoilR does) | All the games you own (see below), plus installed ones: every game folder with `__Installer\installerdata.xml` (title and content ids), found from the uninstall entries, the EA app's download folder setting and the usual `EA Games` folders |
-| The shortcut runs | `HeroicSteamSync.exe play "uplay://launch/<id>/0"` | `HeroicSteamSync.exe play "origin2://game/launch?offerIds=<content ids>&autoDownload=1"` (the EA app reads these ids as the game's content ids) |
+| The shortcut runs | `SteamLibraryHub.exe play "uplay://launch/<id>/0"` | `SteamLibraryHub.exe play "origin2://game/launch?offerIds=<content ids>&autoDownload=1"` (the EA app reads these ids as the game's content ids) |
 | Play | Opens the link: Ubisoft Connect starts the game. The tool stays running while a program from the game's folder runs, so Steam shows you as playing | The same, with the EA app |
 | Images | Steam's library images of the game's Steam version, when it is sold on Steam and has them; otherwise the launcher's own cover | The same |
 
@@ -227,7 +227,7 @@ your sign-in files:
 - **EA app:** it writes the ids of the games in your library to its log
   (`%LOCALAPPDATA%\Electronic Arts\EA Desktop\Logs`). The tool looks those ids up in EA's public catalog for titles
   and covers; only the ids are sent. The log starts over with the EA app, so the result is remembered per account in
-  `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json`. A refunded game therefore stays until you delete that file.
+  `%LOCALAPPDATA%\SteamLibraryHub\ea-library.json`. A refunded game therefore stays until you delete that file.
 
 If a list can't be read, the tool says so, adds only the installed games of that launcher, and `--prune` removes
 nothing there.
@@ -341,12 +341,12 @@ The tool looks for these emulators on your PC and picks, for each system, the fi
   like an emulator are opened, a few levels deep.
 - **A system without an emulator:** its games aren't added, and the output says what to install. When the sync is
   started by hand, it also offers to pick the folder where your emulator is; that folder is remembered.
-- **What Play runs:** the shortcut runs `HeroicSteamSync.exe play "emulator://<system>/<game file>"`. The tool starts
+- **What Play runs:** the shortcut runs `SteamLibraryHub.exe play "emulator://<system>/<game file>"`. The tool starts
   the emulator from its own folder with the game, full screen where the emulator has an option for it (the command
   lines Steam ROM Manager uses: `retroarch.exe -L cores\<core>_libretro.dll <game>`, `Dolphin.exe -b -e <game>`,
   `pcsx2-qt.exe <game> -batch -fullscreen -nogui`, `duckstation-qt... -batch -fullscreen <game>`, ...), and stays
   running until the emulator closes, so Steam shows you as playing and the overlay and Steam Input work. The emulator
-  is chosen when you press Play, from the ones the last sync found (`%LOCALAPPDATA%\HeroicSteamSync\emulators.json`),
+  is chosen when you press Play, from the ones the last sync found (`%LOCALAPPDATA%\SteamLibraryHub\emulators.json`),
   so a shortcut keeps working when you update or move an emulator; if it's gone, the PC is searched again.
 
 ### Artwork and icons
@@ -361,7 +361,7 @@ an icon for the library list, static images only, without NSFW or humor ones. It
    `--steamgriddb-key <key>`. It is saved in `settings.json`; `--steamgriddb-key ""` removes it.
 
 Each game is looked up by its name; an exact title match wins, otherwise SteamGridDB's first answer. The answers are
-remembered in `%LOCALAPPDATA%\HeroicSteamSync\steamgriddb.json` (games it doesn't know are asked again after 30
+remembered in `%LOCALAPPDATA%\SteamLibraryHub\steamgriddb.json` (games it doesn't know are asked again after 30
 days, the others after 90 days or with `--redownload-images`). Games SteamGridDB doesn't have, and every game when
 there's no key, get Steam's own images and icon when a game with exactly the same title is sold on Steam. Images
 you change in Steam are kept, as for every other game. Emulator games get no Steam Store note.
@@ -388,7 +388,7 @@ don't attach (Heroic issue #3619). The tool warns you when this happens and stil
 
 ### Installed game
 
-1. Steam runs `HeroicSteamSync.exe play "heroic://launch?appName=<id>&runner=legendary"`.
+1. Steam runs `SteamLibraryHub.exe play "heroic://launch?appName=<id>&runner=legendary"`.
 2. The tool finds the game in Legendary's installed list, starts `Heroic.exe --no-gui` with that link, and hides
    its own console window.
 3. Heroic signs in to Epic for the game, runs its update check and cloud-save sync (according to Heroic's
@@ -531,7 +531,7 @@ Steam Store search: https://store.steampowered.com/search/?term=Epic%20Exclusive
   `platforms/gog/...` with the GOG id). If it doesn't
   know the game, the Steam Store search by title, accepted only on an exact match (case, punctuation and ™/®
   ignored). Ubisoft Connect and EA app games use the title search only.
-- **Remembered:** results are saved in `%LOCALAPPDATA%\HeroicSteamSync\steam-appids.json`, so later syncs don't look
+- **Remembered:** results are saved in `%LOCALAPPDATA%\SteamLibraryHub\steam-appids.json`, so later syncs don't look
   them up again. "Not on Steam" is checked again after 30 days; a lookup that failed because you were offline is
   tried again on the next sync.
 - **Where:** Steam keeps notes as one file per game in `Steam\userdata\<id>\2371090\remote\`
@@ -566,8 +566,8 @@ The restore takes out of Steam, and off this PC, everything the tool ever added,
 it by typing **R** at the first question of the menu, or from a terminal:
 
 ```powershell
-.\HeroicSteamSync.exe restore --dry-run   # shows what would be removed; changes nothing
-.\HeroicSteamSync.exe restore             # shows it again, asks, then does it
+.\SteamLibraryHub.exe restore --dry-run   # shows what would be removed; changes nothing
+.\SteamLibraryHub.exe restore             # shows it again, asks, then does it
 ```
 
 It lists what it found and asks before changing anything (Enter means no):
@@ -588,7 +588,7 @@ Removing everything this tool added
     "Steam Store" notes to remove: 5 (your own notes stay)
     Not touched: 1 non-Steam game you added yourself or with another tool
   This PC:
-    The tool's files to delete in C:\Users\me\AppData\Local\HeroicSteamSync: artwork-123456789.json, ea-library.json, last-sync.log, settings.json, steam-appids.json, backups of 2 syncs
+    The tool's files to delete in C:\Users\me\AppData\Local\SteamLibraryHub: artwork-123456789.json, ea-library.json, last-sync.log, settings.json, steam-appids.json, backups of 2 syncs
   [OK] To remove: 5 games, 5 collections, 20 images, 5 notes, 7 files of the tool.
 
        A backup of every file that changes goes to C:\Users\me\Documents first.
@@ -597,7 +597,7 @@ Removing everything this tool added
 
 **What goes:**
 
-- **The games the tool added**, from every launcher: every shortcut that starts `HeroicSteamSync.exe` (under any
+- **The games the tool added**, from every launcher: every shortcut that starts `SteamLibraryHub.exe` (under any
   name, and any version of it). Shortcuts in Heroic's own format (`--direct-heroic`) go too when the tool synced
   them. Epic and GOG shortcuts made by Heroic's "Add to Steam" before your first sync go as well, because the sync
   took them over; Heroic can add them again.
@@ -609,7 +609,7 @@ Removing everything this tool added
 - **Their library images and icons** in `config\grid`, also images you replaced yourself for these games, and Steam's
   logo position files for them.
 - **The "Steam Store" notes** the tool added. A notes file that also holds your own notes keeps them.
-- **The tool's folder** `%LOCALAPPDATA%\HeroicSteamSync`: your menu answers, Steam Web API key, ROM folders and
+- **The tool's folder** `%LOCALAPPDATA%\SteamLibraryHub`: your menu answers, Steam Web API key, ROM folders and
   SteamGridDB key (`settings.json`), the image records, the Steam ids, the EA library, the emulators and the
   SteamGridDB answers it remembered, `last-sync.log` and the
   backups of every sync. Every Steam account on this PC is restored (pick one with `--user`).
@@ -620,7 +620,7 @@ Removing everything this tool added
   Steam" for games the tool never synced...), untouched.
 - Heroic, Ubisoft Connect, the EA app, your emulators and ROMs, and every game you installed with them. Uninstall
   them from Windows Settings if you don't need them.
-- The program itself, `HeroicSteamSync.exe`: delete it (and its folder) whenever you like.
+- The program itself, `SteamLibraryHub.exe`: delete it (and its folder) whenever you like.
 
 **The backup.** Before changing anything, the restore copies every file it changes or deletes into one zip in your
 **Documents** folder, `Steam Library Hub backup <date>.zip`, with a "How to undo.txt" inside. To undo the restore,

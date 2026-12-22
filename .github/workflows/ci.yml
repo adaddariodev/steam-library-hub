@@ -33,15 +33,15 @@ jobs:
         run: dotnet build -c Release -warnaserror
 
       - name: Test
-        run: dotnet run --project tests/HeroicSteamSync.Tests -c Release --no-build
+        run: dotnet run --project tests/SteamLibraryHub.Tests -c Release --no-build
 
       - name: Publish the exe
         if: runner.os == 'Windows'
-        run: dotnet publish src/HeroicSteamSync -c Release -r win-x64 -o publish
+        run: dotnet publish src/SteamLibraryHub -c Release -r win-x64 -o publish
 
       - name: Smoke test the exe
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./publish/HeroicSteamSync.exe --help
+          ./publish/SteamLibraryHub.exe --help
           if ($LASTEXITCODE -ne 0) { throw "exe failed to start" }

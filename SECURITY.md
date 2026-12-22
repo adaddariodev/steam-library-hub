@@ -14,8 +14,8 @@ possible, and you'll be credited in the fix unless you prefer otherwise.
 
 ## What Steam Library Hub stores
 
-- `%LOCALAPPDATA%\HeroicSteamSync\settings.json` holds your menu answers and, if you gave one, your **Steam Web API
+- `%LOCALAPPDATA%\SteamLibraryHub\settings.json` holds your menu answers and, if you gave one, your **Steam Web API
   key in plain text**, readable by your Windows account. Remove it with `--steam-api-key ""`.
-- Your Epic and GOG sign-ins stay in Heroic's own folder; HeroicSteamSync never reads or stores your Epic or GOG
+- Your Epic and GOG sign-ins stay in Heroic's own folder; Steam Library Hub never reads or stores your Epic or GOG
   credentials.
 - The release exe is not code-signed. Download it only from this repository's Releases page.

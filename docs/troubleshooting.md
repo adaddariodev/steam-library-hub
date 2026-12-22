@@ -10,7 +10,7 @@
 | `GOG library (Heroic): not found` | Open Heroic, Log in → GOG, wait until your GOG games show, close Heroic, sync again |
 | `Heroic.exe not found` | Pass `--heroic-exe "C:\Program Files\Heroic\Heroic.exe"` (your path) |
 | `Steam is running...` (exit code 2) | Close Steam, or run without `--no-restart-steam` |
-| Nothing seems to change | Read `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`: it has the output of the last sync |
+| Nothing seems to change | Read `%LOCALAPPDATA%\SteamLibraryHub\last-sync.log`: it has the output of the last sync |
 | A game sold on Steam has a "Steam Store search" note instead of its store page | Its title in the launcher differs from the one on Steam, so the exact-title lookup missed it. The search link still finds it in one click |
 | `Several Steam users found` | Add `--user <folder name under Steam\userdata>` |
 | New Epic or GOG games are missing | Open Heroic so its library refreshes, close it, sync again |
@@ -27,7 +27,7 @@
 | SmartScreen blocks the exe | More info → Run anyway (the exe isn't code-signed) |
 | An Epic copy is added although you own the game on Steam | Without a Steam Web API key only the Steam games installed or played on this PC are known; add a key ([how](user-guide.md#1-only-games-you-dont-have-on-steam)) |
 | A Ubisoft Connect or EA app game is missing | Open that launcher, sign in, wait until your whole library shows, then sync. With `--one-copy` (menu choice 1) games you have on Steam are skipped; the log says so |
-| A refunded EA game is still added | Delete `%LOCALAPPDATA%\HeroicSteamSync\ea-library.json`, open the EA app, then sync |
+| A refunded EA game is still added | Delete `%LOCALAPPDATA%\SteamLibraryHub\ea-library.json`, open the EA app, then sync |
 | Play on a Ubisoft Connect / EA app game does nothing | Make sure that launcher is installed and you're signed in to it |
 | `--one-copy` removed a shortcut you wanted | Run with `--all-copies` (or answer 2), or restore it from the backup |
 | `Emulator games: no games found` | Put each system's games in a folder named after it (`snes`, `psx`, `gc`...) inside the folder you chose. See [how to lay out the ROM folder](user-guide.md#how-to-lay-out-the-rom-folder) |
@@ -41,7 +41,7 @@
 | Play on an emulator game says no emulator was found | Install the emulator it names, or sync with `--emulators-folder "<its folder>"`, then press Play again |
 | The emulator opens but the game doesn't start, or shows an error | Open the emulator by itself and check its settings: many systems (PlayStation, PS2, Saturn, Sega CD...) need their BIOS files in the emulator's folder, and a RetroArch core may need its own |
 | An emulator game is in Steam twice | Another shortcut (Steam ROM Manager's, for example) points to the same game with a different path, such as another drive letter. Remove one of them |
-| You want Steam back as it was, without the tool's games | Run `HeroicSteamSync.exe restore` (or type R in the menu); [what it removes](user-guide.md#removing-everything-steam-as-it-was) |
+| You want Steam back as it was, without the tool's games | Run `SteamLibraryHub.exe restore` (or type R in the menu); [what it removes](user-guide.md#removing-everything-steam-as-it-was) |
 | You want the games back after a restore | Run the sync again, or put back the files from the backup zip in Documents ("How to undo.txt" inside) |
 
 ---

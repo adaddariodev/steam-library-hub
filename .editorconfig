@@ -21,7 +21,7 @@ csharp_style_var_when_type_is_apparent = true:suggestion
 dotnet_sort_system_directives_first = true
 
 # Steam files used as test fixtures must stay byte-for-byte as they are
-[tests/HeroicSteamSync.Tests/Fixtures/**]
+[tests/SteamLibraryHub.Tests/Fixtures/**]
 charset = unset
 end_of_line = unset
 insert_final_newline = unset

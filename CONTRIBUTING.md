@@ -8,9 +8,9 @@ are all welcome.
 Open a [bug report](https://github.com/adaddariodev/steam-library-hub/issues/new?template=bug_report.yml) and
 include:
 
-- the HeroicSteamSync version (the first line of `HeroicSteamSync.exe --help`);
+- the Steam Library Hub version (the first line of `SteamLibraryHub.exe --help`);
 - what you did, what you expected and what happened;
-- the relevant part of `%LOCALAPPDATA%\HeroicSteamSync\last-sync.log`.
+- the relevant part of `%LOCALAPPDATA%\SteamLibraryHub\last-sync.log`.
 
 > [!IMPORTANT]
 > Logs and Steam files can contain your Windows user name, your Steam account id and your game library.
@@ -39,7 +39,7 @@ code, so we can agree on the approach.
 3. Run the tests (no NuGet packages needed):
 
    ```powershell
-   dotnet run --project tests/HeroicSteamSync.Tests
+   dotnet run --project tests/SteamLibraryHub.Tests
    ```
 
 The tool targets Windows, but the code and the tests build and run on Linux and macOS too. See
@@ -47,18 +47,18 @@ The tool targets Windows, but the code and the tests build and run on Linux and 
 for a map of the source.
 
 Before trying a change on your own Steam library, use `--dry-run`, and keep the backups in
-`%LOCALAPPDATA%\HeroicSteamSync\backups`.
+`%LOCALAPPDATA%\SteamLibraryHub\backups`.
 
 ## Pull requests
 
 - Branch from `main` and keep each pull request focused on one change.
-- Add or update tests in `tests/HeroicSteamSync.Tests/Program.cs` for any behaviour you change.
+- Add or update tests in `tests/SteamLibraryHub.Tests/Program.cs` for any behaviour you change.
 - Make sure `dotnet build` has no warnings and every test passes.
 - Update the documentation (`README.md` or `docs/`) when behaviour or options change, and add a line to the
   `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md).
 - Follow the existing code style; [`.editorconfig`](.editorconfig) has the basics.
 - Never commit real files from your own PC (Steam's `shortcuts.vdf`, collections, logs). Test fixtures must be
-  anonymized, see [the fixtures README](tests/HeroicSteamSync.Tests/Fixtures/README.md).
+  anonymized, see [the fixtures README](tests/SteamLibraryHub.Tests/Fixtures/README.md).
 
 ### Guiding principles
 
@@ -71,7 +71,7 @@ Before trying a change on your own Steam library, use `--dry-run`, and keep the 
 
 ## Releases
 
-Maintainers release by bumping `<Version>` in `src/HeroicSteamSync/HeroicSteamSync.csproj` and merging to `main`;
+Maintainers release by bumping `<Version>` in `src/SteamLibraryHub/SteamLibraryHub.csproj` and merging to `main`;
 GitHub Actions builds and publishes the release. See [docs/building.md](docs/building.md#releases).
 
 ## License

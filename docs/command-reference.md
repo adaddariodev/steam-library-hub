@@ -3,13 +3,13 @@
 [← Back to the README](../README.md)
 
 ```text
-HeroicSteamSync [sync] [options]    add your games to Steam / update them (default)
-HeroicSteamSync list   [options]    show the games of each launcher: [installed] or [ owned ]
-HeroicSteamSync restore [options]   remove everything this tool added to Steam and this PC (Steam as it was)
-HeroicSteamSync play <link>         what the Steam shortcuts run: heroic:// (Epic: install if needed, then play;
+SteamLibraryHub [sync] [options]    add your games to Steam / update them (default)
+SteamLibraryHub list   [options]    show the games of each launcher: [installed] or [ owned ]
+SteamLibraryHub restore [options]   remove everything this tool added to Steam and this PC (Steam as it was)
+SteamLibraryHub play <link>         what the Steam shortcuts run: heroic:// (Epic: install if needed, then play;
                                     GOG: Heroic installs it if needed), uplay://, origin2:// or emulator://
                                     (start the game in its emulator)
-HeroicSteamSync --help
+SteamLibraryHub --help
 ```
 
 | Sync option | Effect |

@@ -7,15 +7,26 @@ All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are lis
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-22
+
 ### Added
 - **Ko-fi donations:** a Ko-fi button in the README and a Sponsor button on the GitHub page. Donating is optional
   and unlocks nothing: the program stays free.
 
 ### Changed
+- **The program is now called Steam Library Hub everywhere:** the file is `SteamLibraryHub.exe` (it was
+  `HeroicSteamSync.exe`) and its data folder is `%LOCALAPPDATA%\SteamLibraryHub`. The first run carries your settings
+  over, and the first sync makes every game in Steam start with the new file, also those of launchers you didn't pick.
+  After that you can delete `HeroicSteamSync.exe`. The restore also removes what the old versions left.
+- The source folders, solution and namespaces have the new name too.
 - **The README is now a complete user manual:** requirements, a step-by-step setup (including the "Installed"
   collection), the menu questions, playing and installing, emulator games, keeping the library up to date,
   running the sync on a schedule, updating, removing everything, privacy, limits and troubleshooting, each in its
   own section. The user guide shows the menu as it reads now.
+
+### Fixed
+- When you move or rename the program, the games keep their place in Favorites, Hidden and your own collections. Their
+  id in Steam changes with the program's path, and only the artwork followed it before.
 
 ## [0.10.0] - 2026-12-19
 
