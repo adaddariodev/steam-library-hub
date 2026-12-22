@@ -1,9 +1,9 @@
 # Changelog
 
-All notable changes to Steam Library Hub (the `HeroicSteamSync` program) are listed here. The format follows
+All notable changes to Steam Library Hub are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). The version number lives only in
-`src/HeroicSteamSync/HeroicSteamSync.csproj`.
+`src/SteamLibraryHub/SteamLibraryHub.csproj`.
 
 ## [Unreleased]
 
