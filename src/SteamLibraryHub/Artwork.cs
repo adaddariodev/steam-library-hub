@@ -205,6 +205,14 @@ public sealed class ArtworkState
                     if (_slots.Remove($"{from}{suffix}", out var v)) _slots[$"{to}{suffix}"] = v;
     }
 
+    /// <summary>These shortcuts were removed with their images: their records go too.</summary>
+    public void Forget(IEnumerable<uint> ids)
+    {
+        lock (_lock)
+            foreach (var id in ids)
+                foreach (var suffix in Artwork.SlotSuffixes) _slots.Remove($"{id}{suffix}");
+    }
+
     public void Save()
     {
         var root = new JsonObject();

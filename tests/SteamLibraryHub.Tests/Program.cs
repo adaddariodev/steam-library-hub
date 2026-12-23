@@ -1253,7 +1253,7 @@ TestAsync("End to end: not-installed Ubisoft and EA games go to the \"Ubisoft\" 
     Eq(0, await Sync.RunAsync(null, steam, user, Options(GameSource.Ubisoft, GameSource.EA)));
     Eq("Assassins Creed: Valhalla,Far Cry 3", In("Ubisoft"));
     Eq("Battlefield 4", In("EA"));
-    Eq("", In("Epic Games"), "not in Epic Games");
+    Eq("(none)", In("Epic Games"), "no empty Epic Games collection when Epic has no games in Steam");
 
     var before = File.ReadAllText(user.CollectionsPath);
     Eq(0, await Sync.RunAsync(null, steam, user, Options(GameSource.Ubisoft, GameSource.EA)));
@@ -1974,13 +1974,172 @@ Test("Steam notes: the restore removes only the tool's note", () =>
     Eq(SteamNotes.Removal.NoteNotThere, SteamNotes.RemoveOurNote("not json", out _), "unknown format: left alone");
 });
 
-Test("Menu: R starts the restore instead of a sync", () =>
+Test("Start menu: every choice is listed, Enter syncs, R still starts the restore", () =>
 {
+    StartChoice Ask(string typed, out string shown)
+    {
+        var output = new StringWriter();
+        var choice = Menu.AskStart(new StringReader(typed), output);
+        shown = output.ToString();
+        return choice;
+    }
+    Eq(StartChoice.Sync, Ask("\n", out var text), "Enter never removes anything");
+    True(text.Contains("1. Sync my games") && text.Contains("2. Remove one launcher's games") && text.Contains("3. Undo everything") && text.Contains("4. Exit"), text);
+    Eq(StartChoice.Sync, Ask("1\n", out _));
+    Eq(StartChoice.RemoveLauncher, Ask("2\n", out _));
+    Eq(StartChoice.RestoreAll, Ask("3\n", out _));
+    Eq(StartChoice.RestoreAll, Ask("r\n", out _), "R, as before");
+    Eq(StartChoice.Exit, Ask("4\n", out _));
+    Eq(StartChoice.Exit, Ask("1 3\n4\n", out text), "a wrong answer: asked again");
+    True(text.Contains("Please type 1, 2, 3 or 4"), text);
+    Eq(StartChoice.Sync, Ask("", out _), "closed console");
+});
+
+Test("Remove menu: lists only launchers with games in Steam, with how many; Enter goes back", () =>
+{
+    var games = new Dictionary<GameSource, int> { [GameSource.Epic] = 12, [GameSource.EA] = 1, [GameSource.Emulator] = 3 };
+    string Ask(string typed, out string shown)
+    {
+        var output = new StringWriter();
+        var picked = Menu.AskRemove(games, new StringReader(typed), output);
+        shown = output.ToString();
+        return picked is null ? "back" : string.Join("+", picked.Order());
+    }
+    Eq("EA", Ask("1\n", out var text));
+    True(text.Contains("1. EA app           1 game in Steam") && text.Contains("2. Epic Games       12 games in Steam") &&
+         text.Contains("3. Emulator games   3 games in Steam") && !text.Contains("Ubisoft") && !text.Contains("GOG"), text);
+    Eq("Epic+EA", Ask("1 2\n", out _), "several");
+    Eq("Emulator", Ask("4\n0\nx\n3\n", out _), "wrong answers: asked again");
+    Eq("back", Ask("\n", out _));
+    Eq("back", Ask("", out _), "closed console");
+    games.Clear();
+    Eq("back", Ask("1\n", out text));
+    True(text.Contains("nothing to remove"), text);
+});
+
+Test("Settings: with every launcher removed none comes back by itself, and Enter keeps it that way", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("hss-").FullName;
+    Eq(4, Settings.Load(dir).Sources.Count, "first run: all of them");
+    new Settings { Sources = new() }.Save(dir);
+    Eq(0, Settings.Load(dir).Sources.Count, "none");
+    new Settings { Sources = new() { GameSource.Emulator } }.Save(dir);
+    Eq("Emulator", string.Join("+", Settings.Load(dir).Sources), "only emulator games");
+    File.WriteAllText(Path.Combine(dir, "settings.json"), "{\"sources\":[\"unknown\"]}");
+    Eq(4, Settings.Load(dir).Sources.Count, "unreadable names: all of them, as before");
     var output = new StringWriter();
-    True(Menu.AskSources(new HashSet<GameSource> { GameSource.Epic }, new StringReader("r\n"), output) is null, "R = restore");
-    True(output.ToString().Contains("type R to remove everything this tool added"), output.ToString());
-    Eq("Epic", string.Join("+", Menu.AskSources(new HashSet<GameSource> { GameSource.Epic }, new StringReader("\n"), new StringWriter())!),
-        "Enter keeps the last launchers, never the restore");
+    Eq(0, Menu.AskSources(new(), new StringReader("\n"), output).Count);
+    True(output.ToString().Contains("[none]"), output.ToString());
+});
+
+TestAsync("Remove one launcher: only its games, collection, images and notes go, and the next sync leaves it out", async () =>
+{
+    var root = Directory.CreateTempSubdirectory("hss-").FullName;
+    var steamRoot = Path.Combine(root, "Steam");
+    var user = new SteamUser("1", Path.Combine(steamRoot, "userdata", "1"));
+    Directory.CreateDirectory(Path.Combine(user.ConfigDir, "cloudstorage"));
+    var state = Path.Combine(root, "state");
+    File.Copy(Fixture("shortcuts.vdf"), user.ShortcutsPath);
+    File.Copy(Fixture("collections.json"), user.CollectionsPath);
+
+    var heroicData = Path.Combine(root, "heroic");
+    Directory.CreateDirectory(Path.Combine(heroicData, "store_cache"));
+    File.WriteAllText(Path.Combine(heroicData, "store_cache", "legendary_library.json"), HeroicLibraryJson(
+        ("hades", "Hades", false, false, null), ("skull", "SKULL AND BONES", false, false, "UbisoftConnect")));
+    var exe = Path.Combine(root, "Heroic.exe"); File.WriteAllText(exe, "");
+    var heroic = HeroicInstall.Locate(exe, heroicData);
+    var lib = new List<LibraryGame>
+    {
+        new(GameSource.Ubisoft, "46", "Far Cry 3", false, null, LibraryGame.UbisoftUrl("46")),
+        new(GameSource.EA, "OFB-EAST:1", "Battlefield 4", false, null, LibraryGame.EaUrl("OFB-EAST:1")),
+        new(GameSource.EA, "OFB-EAST:2", "Dead Space", false, null, LibraryGame.EaUrl("OFB-EAST:2")),
+    };
+    var steam = new SteamInstall(steamRoot);
+    new Settings { OneCopy = false, SteamApiKey = "KEY" }.Save(state);
+    Task<int> SyncAgain() => Sync.RunAsync(heroic, steam, user, new SyncOptions
+    {
+        Artwork = false, StoreNotes = false, Target = selfTarget, SteamRunning = () => false, StateDir = state,
+        BackupRoot = Path.Combine(state, "backups"), Sources = Settings.Load(state).Sources,
+        ScanLaunchers = (s, _) => lib.Where(g => s.Contains(g.Source)).ToList(),
+    });
+    string Games() => string.Join(",", ShortcutsFile.Load(user.ShortcutsPath).Entries.Select(e => e.GetString("AppName")).Order(StringComparer.Ordinal));
+    string Live() => string.Join(",", Collections.Parse(File.ReadAllText(user.CollectionsPath), 0)!.Names().Order(StringComparer.Ordinal));
+    Eq(0, await SyncAgain());
+    Eq("Assassins Creed: Valhalla,Battlefield 4,Dead Space,Far Cry 3,Hades,SKULL AND BONES", Games());
+    var collectionsBefore = Live();
+
+    var ids = ShortcutsFile.Load(user.ShortcutsPath).Entries.ToDictionary(e => e.GetString("AppName"), ShortcutsFile.ShortIdOf);
+    Directory.CreateDirectory(user.GridDir);
+    Directory.CreateDirectory(user.NotesDir);
+    var art = ArtworkState.Load(state, "1");
+    string NotesPath(string name) => Path.Combine(user.NotesDir, SteamNotes.FileName(name));
+    foreach (var (name, id) in ids)
+    {
+        File.WriteAllText(Path.Combine(user.GridDir, $"{id}p.jpg"), name);
+        art.Set($"{id}p", "AB", "https://example.com/tall.jpg");
+        SteamNotes.Apply(null, 1u, 1800000000, out var note, name);
+        File.WriteAllText(NotesPath(name), note);
+    }
+    art.Save();
+
+    var runBy = Restore.EpicGamesRunElsewhere(heroic);
+    RestoreOptions O(GameSource[]? sources, bool yes = true, bool dry = false) => new()
+    {
+        Sources = sources?.ToHashSet(), EpicRunBy = runBy, Yes = yes, DryRun = dry, StateDir = state, BackupDir = Path.Combine(state, "backups"),
+        SelfExe = null, SteamRunning = () => false,
+    };
+    var counts = Restore.CountGames(steam.Users(), O(null));
+    Eq("Epic 1, Ubisoft 2, EA 2", string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Key} {c.Value}")), "SKULL AND BONES goes with Ubisoft Connect, as in the sync");
+
+    // Test run and No: nothing changes, the launcher stays on.
+    Eq(0, Restore.Run(steam, steam.Users(), O(new[] { GameSource.EA }, dry: true), null));
+    Eq(0, Restore.Run(steam, steam.Users(), O(new[] { GameSource.EA }, yes: false), new StringReader("\n")));
+    Eq(1, Restore.Run(steam, steam.Users(), O(new[] { GameSource.EA }, yes: false), null), "nobody to ask");
+    True(Games().Contains("Dead Space") && Settings.Load(state).AllSources, "nothing changed");
+
+    Eq(0, Restore.Run(steam, steam.Users(), O(new[] { GameSource.EA }), null));
+    Eq("Assassins Creed: Valhalla,Far Cry 3,Hades,SKULL AND BONES", Games(), "only the EA games left");
+    Eq(string.Join(",", collectionsBefore.Split(',').Where(c => c != "EA")), Live(), "only the EA collection is deleted");
+    foreach (var (name, id) in ids)
+    {
+        bool gone = name is "Battlefield 4" or "Dead Space";
+        Eq(!gone, File.Exists(Path.Combine(user.GridDir, $"{id}p.jpg")), $"image of {name}");
+        Eq(!gone, File.Exists(NotesPath(name)), $"note of {name}");
+        Eq(!gone, ArtworkState.Load(state, "1").Get($"{id}p") is not null, $"image record of {name}");
+        if (gone) True(!File.ReadAllText(user.CollectionsPath).Contains(id.ToString()), $"{name} is in no collection");
+    }
+    var after = Settings.Load(state);
+    True(!after.Sources.Contains(GameSource.EA) && after.Sources.Count == 3 && after.SteamApiKey == "KEY", "EA is off, the other settings stay");
+    using (var zip = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(Path.Combine(state, "backups"), "*.zip").Single()))
+    {
+        var names = zip.Entries.Select(e => e.FullName).ToHashSet();
+        True(names.Contains("Steam/userdata/1/config/shortcuts.vdf") && names.Contains("SteamLibraryHub/settings.json") &&
+             names.Contains("SteamLibraryHub/artwork-1.json") && names.Contains($"Steam/userdata/1/config/grid/{ids["Dead Space"]}p.jpg"), "backup of what changed");
+        True(!names.Contains($"Steam/userdata/1/config/grid/{ids["Hades"]}p.jpg"), "and only that");
+    }
+
+    Eq(0, await SyncAgain());
+    Eq("Assassins Creed: Valhalla,Far Cry 3,Hades,SKULL AND BONES", Games(), "the next sync doesn't bring EA back");
+    True(!Live().Split(',').Contains("EA"), "nor its collection");
+
+    // Epic: the game Ubisoft Connect runs stays, in the Epic Games collection. Then Ubisoft Connect takes it too.
+    Eq(0, Restore.Run(steam, steam.Users(), O(new[] { GameSource.Epic }), null));
+    Eq("Assassins Creed: Valhalla,Far Cry 3,SKULL AND BONES", Games());
+    True(Live().Split(',').Contains("Epic Games"), "still has a game");
+    Eq(0, Restore.Run(steam, steam.Users(), O(new[] { GameSource.Ubisoft }), null));
+    Eq("Assassins Creed: Valhalla", Games(), "your own shortcut stays");
+    True(!Live().Contains("Epic Games") && !Live().Contains("Ubisoft"), Live());
+    Eq("Gog", string.Join("+", Settings.Load(state).Sources));
+
+    // Picked again: the games are back.
+    new Settings().Save(state);
+    Eq(0, await SyncAgain());
+    Eq("Assassins Creed: Valhalla,Battlefield 4,Dead Space,Far Cry 3,Hades,SKULL AND BONES", Games(), "back after picking them again");
+    Eq(collectionsBefore, Live(), "with their collections");
+
+    // Nothing in Steam: the launcher is still turned off.
+    Eq(0, Restore.Run(steam, steam.Users(), O(new[] { GameSource.Gog }), null));
+    True(!Settings.Load(state).Sources.Contains(GameSource.Gog), "GOG off");
 });
 
 TestAsync("Restore end to end: Steam is as before the first sync, your own things stay, one zip holds everything removed", async () =>

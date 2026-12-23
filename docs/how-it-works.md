@@ -165,9 +165,9 @@ All paths are under [`src/SteamLibraryHub`](../src/SteamLibraryHub).
 
 | File | Role |
 |---|---|
-| `Program.cs` | Command line: `sync`, `list`, `play`, options |
+| `Program.cs` | Command line: `sync`, `list`, `remove`, `restore`, `play`, options |
 | `AppInfo.cs` | The version (from the csproj) and the User-Agent for web requests |
-| `Menu.cs` | The sync menu and `settings.json` |
+| `Menu.cs` | The start menu, the sync questions and `settings.json` |
 | `Library/LibraryGame.cs` | One game from any launcher; recognises the tool's own shortcuts |
 | `Library/EpicLibrary.cs` | Heroic library → games (apps, Ubisoft/EA-run Epic games) |
 | `Library/GogLibrary.cs` | Heroic's GOG library → games (DLC and Galaxy runtimes left out, installed from `gog_store`) |
@@ -175,7 +175,7 @@ All paths are under [`src/SteamLibraryHub`](../src/SteamLibraryHub).
 | `Library/UbisoftCache.cs`, `Library/EaOwned.cs` | The games you own there, read from each launcher's own files |
 | `Steam/SteamOwnership.cs` | Which Steam games you have (local files or the Steam Web API) |
 | `Sync.cs` | Plans and applies the sync; backups, atomic writes, Steam stop/start, image renames |
-| `Restore.cs` | `restore`: finds and removes everything the tool added, after one zip backup |
+| `Restore.cs` | `restore` and `remove`: finds and removes everything the tool added, or one launcher's games, after one zip backup |
 | `Launcher.cs` | `play`: launch through Heroic and wait; console install with progress, checks, prerequisites; GOG install through Heroic; start an emulator game in its emulator |
 | `ShortcutTarget.cs` | What shortcuts point to (this exe, `dotnet` + dll, or Heroic directly) |
 | `Heroic/HeroicInstall.cs` | Finds Heroic; reads the Epic and GOG library caches, both installed lists, default install path; Heroic's link format |
@@ -215,7 +215,7 @@ All paths are under [`src/SteamLibraryHub`](../src/SteamLibraryHub).
 Backups go to `%LOCALAPPDATA%\SteamLibraryHub\backups\<date-time>\`. Up to 0.10.0 the folder was
 `%LOCALAPPDATA%\HeroicSteamSync`: its files are copied to the new one on the first run.
 
-**Remove everything the tool added:** run `SteamLibraryHub.exe restore` (or type R in the menu). It undoes every
+**Remove everything the tool added:** run `SteamLibraryHub.exe restore` (or choose 3 in the first menu). It undoes every
 row of the table above except the last two, for every launcher, and keeps a zip of what it removed; see
 [the user guide](user-guide.md#removing-everything-steam-as-it-was).
 **Undo one sync:** close Steam, copy `shortcuts.vdf` (and `cloud-storage-namespace-1.json`) from the backup folder

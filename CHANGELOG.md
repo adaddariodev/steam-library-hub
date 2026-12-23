@@ -7,6 +7,16 @@ All notable changes to Steam Library Hub are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Remove one launcher's games.** Choose 2 in the new start menu, or run `SteamLibraryHub.exe remove ea`, to take only
+  the EA, Epic, GOG, Ubisoft Connect or emulator games out of Steam, with their collection, artwork and notes. It
+  shows the list and asks first, keeps a backup, and later syncs leave that launcher out until you pick it again.
+- **A start menu** that lists what the program can do: sync, remove one launcher's games, undo everything, or exit.
+  Undoing everything was only reachable by typing R at the launcher question. Enter still syncs, and R still works.
+
+### Changed
+- The sync no longer creates an empty "Epic Games" collection when there are no Epic games in Steam.
+
 ## [0.11.0] - 2026-12-22
 
 ### Added

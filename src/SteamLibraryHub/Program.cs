@@ -10,15 +10,17 @@ Steam Library Hub {AppInfo.Version} - your games from Epic and GOG (via Heroic),
 Usage:
   SteamLibraryHub [sync] [options]   Add your games to Steam / update them (default command)
   SteamLibraryHub list   [options]   Show the games found in each launcher
+  SteamLibraryHub remove <list>      Remove only these launchers' games from Steam, and leave them out of the
+                                     next syncs: epic, gog, ubisoft, ea or emulators, comma separated
   SteamLibraryHub restore [options]  Remove everything this tool added to Steam and this PC (its games,
                                      collections, images, notes and files), and restore Steam as it was
   SteamLibraryHub play <link>        What the Steam shortcuts run: heroic:// (installs the Epic game if
                                      needed, or has Heroic install the GOG game, then starts it),
                                      uplay://, origin2:// or emulator:// links
 
-When started by hand, sync first asks which launchers to sync (or R to restore Steam instead),
-whether to skip games you already have on Steam and whether to add emulator games. Pressing Enter
-keeps your last answer. These options answer instead:
+When started by hand, a menu first asks what to do: sync, remove one launcher's games, or undo everything.
+The sync then asks which launchers to sync, whether to skip games you already have on Steam and whether to add
+emulator games. Pressing Enter keeps your last answer. These options answer instead:
   --sources <list>              epic, gog, ubisoft, ea or all, comma separated (menu choices 3, 4, 1, 2, 5);
                                 add emulators to also add emulator games
   --one-copy                    Only games you don't have on Steam, one copy of each game
@@ -56,10 +58,11 @@ Sync options:
   --heroic-exe <file>           Heroic.exe (default: found automatically)
   --heroic-data <dir>           Heroic data folder (default: %APPDATA%\heroic)
 
-Restore options (also --dry-run, --no-restart-steam, --user, --steam-path):
+Remove and restore options (also --dry-run, --no-restart-steam, --user, --steam-path):
   --yes                         Don't ask before removing (needed when nobody can answer, e.g. a script)
-  --no-backup                   Don't keep a zip of what is removed (by default it goes to Documents)
-  Without --user, every Steam account on this PC is restored.
+  --no-backup                   Don't keep a zip of what is removed (by default it goes to Documents,
+                                or for remove to %LOCALAPPDATA%\SteamLibraryHub\backups)
+  Without --user, they change every Steam account on this PC.
 
 Shortcuts point at this program, so keep it in a fixed folder and run the sync again if you move it.
 """;
@@ -82,7 +85,7 @@ string? Value(string name)
 bool noPause = argsList.Remove("--no-pause");
 var log = command == "sync" ? ConsoleLog.Start() : null;
 int exitCode = await RunAsync();
-if (command is "sync" or "list" or "restore" && !noPause && ConsoleLog.StartedByDoubleClick())
+if (command is "sync" or "list" or "remove" or "restore" && !noPause && ConsoleLog.StartedByDoubleClick())
 {
     Console.WriteLine(log is null ? "\nPress Enter to close." : $"\nLog saved to {log.Path}. Press Enter to close.");
     Console.ReadLine();
@@ -142,6 +145,21 @@ try
         return Restore.Run(steam, users, options, interactive ? Console.In : null);
     }
 
+    // Takes the games of some launchers out of Steam (null: asks which) and turns those launchers off. Null: went back.
+    int? RunRemove(HashSet<GameSource>? sources, bool interactive)
+    {
+        var steam = SteamInstall.Locate(steamPath);
+        var users = user is null ? steam.Users() : new List<SteamUser> { steam.SelectUser(user) };
+        RestoreOptions Options(HashSet<GameSource>? s, IReadOnlyDictionary<string, GameSource> runBy) => new()
+        {
+            Sources = s, EpicRunBy = runBy, OldStateDir = OldName.DefaultStateDir(), BackupDir = SyncOptions.DefaultBackupRoot(),
+            DryRun = dryRun, Yes = yes, RestartSteam = !noRestart, Backup = !noBackup,
+        };
+        var epicRunBy = Restore.EpicGamesRunElsewhere(TryHeroic(required: false));
+        sources ??= Menu.AskRemove(Restore.CountGames(users, Options(null, epicRunBy)), Console.In, Console.Out);
+        return sources is null ? null : Restore.Run(steam, users, Options(sources, epicRunBy), interactive ? Console.In : null);
+    }
+
     HeroicInstall? TryHeroic(bool required)
     {
         try { return HeroicInstall.Locate(heroicExe, heroicData); }
@@ -157,6 +175,17 @@ try
         return Launcher.PlayUrl(link);
     }
 
+    HashSet<GameSource>? toRemove = null;
+    if (command == "remove")
+    {
+        var names = string.Join(",", sourcesArg is null ? argsList : argsList.Append(sourcesArg));
+        argsList.Clear();
+        toRemove = names.Length == 0 ? null : Menu.ParseSourceList(names)
+            ?? throw new ArgumentException($"remove takes epic, gog, ubisoft, ea, all or emulators, comma separated (not \"{names}\").");
+        if (toRemove is null && Console.IsInputRedirected)
+            throw new ArgumentException("Say which launchers' games to remove, for example: SteamLibraryHub remove ea");
+    }
+
     if (argsList.Count > 0) { Console.Error.WriteLine($"Unknown argument(s): {string.Join(" ", argsList)}\n\n{Usage}"); return 1; }
 
     if (command == "restore") return RunRestore(interactive: !Console.IsInputRedirected);
@@ -164,7 +193,7 @@ try
     // The first run after the program was renamed: keep the settings and records of the old one.
     try
     {
-        if (command is "sync" or "list" && OldName.CopyState(OldName.DefaultStateDir(), SyncOptions.DefaultStateDir()))
+        if (command is "sync" or "list" or "remove" && OldName.CopyState(OldName.DefaultStateDir(), SyncOptions.DefaultStateDir()))
         {
             Ui.Ok($"This program used to be called {OldName.Program}. Your settings were carried over.");
             Ui.Info($"After your next sync, Steam starts your games with this program and {OldName.Program}.exe can be deleted.");
@@ -200,27 +229,37 @@ try
         Console.WriteLine(summary);
         return 0;
     }
+    if (command == "remove") return RunRemove(toRemove, interactive: !Console.IsInputRedirected) ?? 0;
     if (command != "sync") { Console.Error.WriteLine($"Unknown command '{command}'.\n\n{Usage}"); return 1; }
+
+    // ---- the start menu: sync, remove one launcher's games, or undo everything
+    bool interactive = !noMenu && !Console.IsInputRedirected;
+    for (bool ask = interactive && sourcesArg is null; ask;)
+        switch (Menu.AskStart(Console.In, Console.Out))
+        {
+            case StartChoice.Exit: noPause = true; return 0;
+            case StartChoice.RestoreAll: return RunRestore(interactive: true);
+            case StartChoice.RemoveLauncher:
+                if (RunRemove(null, interactive: true) is { } done) return done;
+                break; // went back: ask again
+            default: ask = false; break;
+        }
 
     // ---- the menu: which launchers, and one copy or every copy
     string stateDir = SyncOptions.DefaultStateDir();
     var settings = Settings.Load(stateDir);
-    bool interactive = !noMenu && !Console.IsInputRedirected;
     HashSet<GameSource> sources;
     var launchersBefore = settings.Sources.Where(x => x != GameSource.Emulator).ToHashSet();
-    if (launchersBefore.Count == 0) launchersBefore = new HashSet<GameSource>(SyncOptions.AllSources);
     if (sourcesArg is not null)
         sources = Menu.ParseSourceList(sourcesArg) ?? throw new ArgumentException("--sources takes epic, gog, ubisoft, ea, all or emulators, comma separated.");
-    else if (!interactive) sources = launchersBefore;
-    else if (Menu.AskSources(launchersBefore, Console.In, Console.Out) is { } picked) sources = picked;
-    else return RunRestore(interactive: true); // R: remove everything instead of syncing
+    else sources = interactive ? Menu.AskSources(launchersBefore, Console.In, Console.Out) : launchersBefore;
     bool emulatorsAsked = sources.Remove(GameSource.Emulator);
     if (sources.Count == 0) sources = launchersBefore; // "--sources emulators": the launchers stay as they were
     bool oneCopy = oneCopyFlag ? true
         : allCopiesFlag ? false
-        : interactive ? Menu.AskOneCopy(settings.OneCopy, Console.In, Console.Out) : settings.OneCopy;
+        : interactive && sources.Count > 0 ? Menu.AskOneCopy(settings.OneCopy, Console.In, Console.Out) : settings.OneCopy;
     if (apiKeyArg is not null) settings.SteamApiKey = string.IsNullOrWhiteSpace(apiKeyArg) ? null : apiKeyArg.Trim();
-    if (oneCopy && settings.SteamApiKey is null && interactive && !settings.SteamApiKeyDeclined)
+    if (oneCopy && sources.Count > 0 && settings.SteamApiKey is null && interactive && !settings.SteamApiKeyDeclined)
     {
         var key = Menu.AskSteamApiKey(Console.In, Console.Out);
         if (key is null) settings.SteamApiKeyDeclined = true; else settings.SteamApiKey = key;
@@ -253,6 +292,12 @@ try
     settings.Sources = emulatorsOn ? new HashSet<GameSource>(sources) { GameSource.Emulator } : sources;
     settings.OneCopy = oneCopy;
     if (!dryRun) settings.Save(stateDir);
+
+    if (sources.Count == 0 && !emulatorsOn)
+    {
+        Ui.Warn("Nothing to sync: no launcher is picked. Run the sync by hand and pick one, or use --sources.");
+        return 0;
+    }
 
     // ---- are the picked launchers installed and signed in? Offers to install / open them when started by hand.
     sources = Setup.Ensure(sources, s => Setup.Check(s, heroicExe, heroicData, stateDir), Setup.InstallWithWinget,

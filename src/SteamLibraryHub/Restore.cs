@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using SteamLibraryHub.Heroic;
 using SteamLibraryHub.Library;
 using SteamLibraryHub.Steam;
 using SteamLibraryHub.Vdf;
@@ -26,6 +27,14 @@ public sealed class RestoreOptions
     public string? OldStateDir { get; init; }
     /// <summary>The running program, so its shortcuts are recognised even when it was renamed.</summary>
     public string? SelfExe { get; init; } = DefaultSelfExe();
+    /// <summary>
+    /// Only these launchers' games: they leave Steam, and the launchers are turned off in the settings so later syncs
+    /// don't add them again. The rest of the tool stays. Null = the whole restore.
+    /// </summary>
+    public IReadOnlySet<GameSource>? Sources { get; init; }
+    /// <summary>The launcher that runs an "epic:..." game: Ubisoft Connect or the EA app for some games bought on Epic, as
+    /// in the sync. Used with <see cref="Sources"/>; an id it doesn't know is an Epic game.</summary>
+    public IReadOnlyDictionary<string, GameSource> EpicRunBy { get; init; } = new Dictionary<string, GameSource>();
     /// <summary>Tests replace the check for an open Steam with this.</summary>
     internal Func<bool> SteamRunning { get; init; } = SteamInstall.IsRunning;
 
@@ -57,6 +66,8 @@ public sealed class RestoreOptions
 /// </list>
 /// Launchers, installed games, ROMs and emulators are never touched. Before changing anything, every file that
 /// changes or is deleted is copied into one zip.
+/// <para>With <see cref="RestoreOptions.Sources"/> it removes one or more launchers' games the same way, and keeps
+/// everything else, the tool's own files included.</para>
 /// </summary>
 public static partial class Restore
 {
@@ -67,6 +78,10 @@ public static partial class Restore
         /// <summary>Removed shortcuts: name, and the launcher (empty when unknown).</summary>
         public List<(string Name, string Launcher)> Games { get; } = new();
         public int KeptShortcuts { get; set; }
+        /// <summary>With <see cref="RestoreOptions.Sources"/>: the ids of the removed shortcuts.</summary>
+        public HashSet<uint> RemovedIds { get; } = new();
+        /// <summary>Epic removed: the games bought on Epic that stay because another launcher runs them.</summary>
+        public int KeptBoughtOnEpic { get; set; }
         /// <summary>The new shortcuts.vdf; null = unchanged.</summary>
         public byte[]? Shortcuts { get; set; }
         /// <summary>The new collections file; null = unchanged.</summary>
@@ -220,6 +235,125 @@ public static partial class Restore
         return plan;
     }
 
+    /// <summary>The launcher whose choice in the sync menu a tool shortcut follows; null when its link isn't known.</summary>
+    internal static GameSource? SourceOf(KvNode entry, IReadOnlyDictionary<string, GameSource> epicRunBy)
+    {
+        if (ManagedShortcut.IdOf(entry.GetString("LaunchOptions")) is not { } id) return null;
+        return epicRunBy.TryGetValue(id, out var runBy) ? runBy : LibraryGame.SourceOfId(id);
+    }
+
+    /// <summary>Which launcher runs the games bought on Epic that Heroic can't start itself, by <see cref="LibraryGame.Id"/>.</summary>
+    internal static Dictionary<string, GameSource> EpicGamesRunElsewhere(HeroicInstall? heroic)
+    {
+        if (heroic is null || !File.Exists(heroic.LibraryCachePath)) return new();
+        try
+        {
+            return EpicLibrary.FromHeroic(heroic.ReadLibrary(), null, _ => null, _ => null)
+                .Where(g => g.Source != GameSource.Epic).ToDictionary(g => g.Id, g => g.Source);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+    }
+
+    /// <summary>How many games of each launcher this tool has in Steam (a game in several Steam accounts counts once).</summary>
+    internal static Dictionary<GameSource, int> CountGames(IEnumerable<SteamUser> users, RestoreOptions o) => users
+        .SelectMany(u =>
+        {
+            var recorded = Recorded(u, o);
+            return ShortcutsFile.Load(u.ShortcutsPath).Entries.Where(e => IsOurs(e, recorded, o.SelfExe));
+        })
+        .Select(e => (Id: ManagedShortcut.IdOf(e.GetString("LaunchOptions")), Source: SourceOf(e, o.EpicRunBy)))
+        .Where(x => x.Source is not null).Distinct()
+        .GroupBy(x => x.Source!.Value).ToDictionary(g => g.Key, g => g.Count());
+
+    private static HashSet<uint> Recorded(SteamUser u, RestoreOptions o) =>
+        StateDirs(o).SelectMany(d => ArtworkState.Load(d, u.AccountId).ShortcutIds()).ToHashSet();
+
+    /// <summary>What removing the games of <see cref="RestoreOptions.Sources"/> changes in one Steam account. Writes nothing.</summary>
+    internal static UserPlan PlanSources(SteamUser user, IReadOnlySet<uint> recorded, RestoreOptions o, long now)
+    {
+        var sources = o.Sources!;
+        var plan = new UserPlan { User = user };
+        var shortcuts = ShortcutsFile.Load(user.ShortcutsPath);
+        var names = new List<string>();
+        foreach (var e in shortcuts.Entries.ToList())
+        {
+            if (!IsOurs(e, recorded, o.SelfExe) || SourceOf(e, o.EpicRunBy) is not { } source) continue;
+            bool boughtOnEpic = source != GameSource.Epic && LauncherOf(e) == LibraryGame.LauncherLabel(GameSource.Epic);
+            if (!sources.Contains(source))
+            {
+                if (boughtOnEpic && sources.Contains(GameSource.Epic)) plan.KeptBoughtOnEpic++;
+                continue;
+            }
+            names.Add(e.GetString("AppName"));
+            plan.RemovedIds.Add(ShortcutsFile.ShortIdOf(e));
+            plan.Games.Add((e.GetString("AppName"), LibraryGame.LauncherLabel(source) + (boughtOnEpic ? ", bought on Epic" : "")));
+            shortcuts.Remove(e);
+        }
+        plan.KeptShortcuts = shortcuts.Entries.Count;
+        if (plan.Games.Count == 0) return plan;
+        plan.Shortcuts = shortcuts.Serialize();
+        plan.RemovedIds.ExceptWith(shortcuts.Entries.Select(ShortcutsFile.ShortIdOf));
+
+        if (File.Exists(user.CollectionsPath))
+        {
+            Collections? c = null;
+            try { c = Collections.Parse(File.ReadAllText(user.CollectionsPath), now); }
+            catch (JsonException) { }
+            if (c is null) plan.Warnings.Add("Steam's collections file has an unexpected format, so collections are left alone.");
+            else
+            {
+                var titles = sources.Select(SyncOptions.CollectionOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                plan.DeletedCollections.AddRange(c.RemoveFromOwn(plan.RemovedIds, titles));
+                plan.CleanedCollections.AddRange(c.ForgetGames(plan.RemovedIds));
+                if (c.Changed) plan.Collections = c.ToJson();
+            }
+        }
+
+        if (Directory.Exists(user.GridDir))
+            foreach (var f in Directory.EnumerateFiles(user.GridDir).Order(StringComparer.OrdinalIgnoreCase))
+            {
+                var m = GridFile().Match(Path.GetFileName(f));
+                if (m.Success && uint.TryParse(m.Groups[1].Value, out var id) && plan.RemovedIds.Contains(id)) plan.Images.Add(f);
+            }
+
+        // Notes files go by name: one that a game which stays uses too is kept.
+        var keptNotes = shortcuts.Entries.Select(e => SteamNotes.FileName(e.GetString("AppName"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in names.Select(SteamNotes.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Where(f => !keptNotes.Contains(f)))
+        {
+            var path = Path.Combine(user.NotesDir, file);
+            if (!File.Exists(path)) continue;
+            string text;
+            try { text = File.ReadAllText(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { plan.Warnings.Add($"Could not read {path}: {ex.Message}"); continue; }
+            switch (SteamNotes.RemoveOurNote(text, out var json))
+            {
+                case SteamNotes.Removal.DeleteFile: plan.Notes.Add((path, null)); break;
+                case SteamNotes.Removal.Rewrite: plan.Notes.Add((path, json)); break;
+            }
+        }
+        return plan;
+    }
+
+    /// <summary>For "your ... games": "EA app", "Epic and GOG", "Ubisoft Connect, Epic and emulator".</summary>
+    internal static string Describe(IReadOnlySet<GameSource> sources)
+    {
+        var names = SyncOptions.SourceOrder.Append(GameSource.Emulator).Where(sources.Contains)
+            .Select(s => s switch { GameSource.Emulator => "emulator", GameSource.Epic => "Epic", _ => LibraryGame.LauncherLabel(s) }).ToList();
+        return names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+    }
+
+    /// <summary>Later syncs leave these launchers out, until they are picked again in the sync menu.</summary>
+    private static void TurnOff(RestoreOptions o)
+    {
+        var settings = Settings.Load(o.StateDir);
+        if (settings.Sources.Overlaps(o.Sources!))
+        {
+            settings.Sources = settings.Sources.Except(o.Sources!).ToHashSet();
+            if (!settings.Save(o.StateDir)) return;
+        }
+        Ui.Info($"The next syncs leave {Describe(o.Sources!)} games out. To get them back, sync and pick them again.");
+    }
+
     /// <summary>
     /// Everything in the tool's own folder except the program itself (exe, dll, pdb and SteamLibraryHub.* files):
     /// settings, records, caches, the log and the sync backups, whatever launcher they are for.
@@ -249,21 +383,35 @@ public static partial class Restore
     public static int Run(SteamInstall steam, IReadOnlyList<SteamUser> users, RestoreOptions o, TextReader? input)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        bool everything = o.Sources is null;
+        string what = everything ? "restore" : "removal";
         List<UserPlan> PlanAll() => users
-            .Select(u => PlanUser(u, Recorded(u), o.SelfExe, now)).ToList();
-        HashSet<uint> Recorded(SteamUser u) => StateDirs(o).SelectMany(d => ArtworkState.Load(d, u.AccountId).ShortcutIds()).ToHashSet();
-        List<string> AllToolFiles() => StateDirs(o).SelectMany(ToolFiles).ToList();
+            .Select(u => everything ? PlanUser(u, Recorded(u, o), o.SelfExe, now) : PlanSources(u, Recorded(u, o), o, now)).ToList();
+        List<string> AllToolFiles() => everything ? StateDirs(o).SelectMany(ToolFiles).ToList() : new();
 
-        Ui.Section("Removing everything this tool added");
+        Ui.Section(everything ? "Removing everything this tool added" : $"Removing your {Describe(o.Sources!)} games from Steam");
         var plans = PlanAll();
         var toolFiles = AllToolFiles();
         foreach (var w in plans.SelectMany(p => p.Warnings)) Ui.Warn(w);
+        int boughtOnEpic = plans.Sum(p => p.KeptBoughtOnEpic);
+        void ExplainKept()
+        {
+            if (boughtOnEpic > 0) Ui.Info($"{boughtOnEpic} {(boughtOnEpic == 1 ? "game" : "games")} bought on Epic will stay: Ubisoft Connect or the EA app runs them, so they go with that launcher.");
+        }
         if (plans.All(p => p.IsEmpty) && toolFiles.Count == 0)
         {
+            if (!everything)
+            {
+                Ui.Ok($"This tool has no {Describe(o.Sources!)} games in Steam.");
+                ExplainKept();
+                if (!o.DryRun) TurnOff(o);
+                return 0;
+            }
             Ui.Ok("Nothing to remove: this tool left nothing in Steam or on this PC.");
             return 0;
         }
-        Show(plans, toolFiles, StateDirs(o));
+        Show(plans, toolFiles, StateDirs(o), everything);
+        ExplainKept();
 
         if (o.DryRun) { Ui.Warn("Test run (--dry-run): nothing was changed."); return 0; }
         if (!o.Yes)
@@ -275,7 +423,7 @@ public static partial class Restore
             }
             Console.WriteLine();
             Ui.Info(o.Backup ? $"A backup of every file that changes goes to {o.BackupDir} first." : "No backup is made (--no-backup).");
-            if (!Ui.AskYesNo(input, Console.Out, "Remove all of this?", defaultYes: false))
+            if (!Ui.AskYesNo(input, Console.Out, everything ? "Remove all of this?" : "Remove these games from Steam?", defaultYes: false))
             {
                 Ui.Ok("Nothing was changed.");
                 return 0;
@@ -289,13 +437,13 @@ public static partial class Restore
         {
             if (!o.RestartSteam)
             {
-                Ui.Error("Steam is open. Close Steam and run the restore again (or run it without --no-restart-steam).");
+                Ui.Error($"Steam is open. Close Steam and run the {what} again (or run it without --no-restart-steam).");
                 return 2;
             }
             Ui.Info("Closing Steam while its files are changed. It starts again by itself at the end...");
             if (!steam.Shutdown(TimeSpan.FromSeconds(60)))
             {
-                Ui.Error("Steam did not close within a minute, so nothing was changed. Close Steam yourself and run the restore again.");
+                Ui.Error($"Steam did not close within a minute, so nothing was changed. Close Steam yourself and run the {what} again.");
                 return 3;
             }
         }
@@ -305,11 +453,11 @@ public static partial class Restore
             if (steamWasRunning) plans = PlanAll(); // start from the files Steam left when it closed
             toolFiles = AllToolFiles();
 
-            Ui.Section("Restoring Steam");
+            Ui.Section(everything ? "Restoring Steam" : "Updating Steam");
             string? zip = null;
             if (o.Backup)
             {
-                try { zip = WriteBackup(steam, plans, toolFiles, o); }
+                try { zip = WriteBackup(steam, plans, everything ? toolFiles : ChangedToolFiles(plans, o), o); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     Ui.Error($"The backup could not be written ({ex.Message}), so nothing was changed. " +
@@ -335,7 +483,7 @@ public static partial class Restore
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Ui.Error($"The restore stopped: Steam's files could not be written ({ex.Message}).");
+                Ui.Error($"The {what} stopped: Steam's files could not be written ({ex.Message}).");
                 if (zip is not null) Ui.Info($"The backup has every file as it was: {zip}");
                 return 1;
             }
@@ -346,6 +494,19 @@ public static partial class Restore
                 foreach (var f in p.Images.Concat(p.TempFiles)) Try(f, () => File.Delete(f));
             }
             Report(plans);
+
+            if (!everything)
+            {
+                if (failed.Count == 0) // otherwise the restore still knows the images that are left
+                    foreach (var p in plans.Where(p => p.RemovedIds.Count > 0))
+                        foreach (var dir in StateDirs(o).Where(d => File.Exists(ArtworkFile(d, p.User))))
+                            Try(ArtworkFile(dir, p.User), () => { var art = ArtworkState.Load(dir, p.User.AccountId); art.Forget(p.RemovedIds); art.Save(); });
+                foreach (var f in failed) Ui.Warn($"Could not remove {f}");
+                Console.WriteLine();
+                Ui.Ok($"Done. Your {Describe(o.Sources!)} games are out of Steam. Nothing was uninstalled from this PC.");
+                TurnOff(o);
+                return failed.Count == 0 ? 0 : 1;
+            }
 
             foreach (var f in toolFiles) Try(f, () => File.Delete(f));
             foreach (var dir in StateDirs(o)) RemoveEmptyFolders(dir);
@@ -374,13 +535,20 @@ public static partial class Restore
         }
     }
 
+    private static string ArtworkFile(string stateDir, SteamUser user) => Path.Combine(stateDir, $"artwork-{user.AccountId}.json");
+
+    /// <summary>The tool's own files that removing one launcher's games changes, for the backup.</summary>
+    private static List<string> ChangedToolFiles(List<UserPlan> plans, RestoreOptions o) => StateDirs(o)
+        .SelectMany(d => plans.Where(p => p.RemovedIds.Count > 0).Select(p => ArtworkFile(d, p.User)))
+        .Append(Path.Combine(o.StateDir, "settings.json")).Where(File.Exists).ToList();
+
     /// <summary>The tool's own folder, and the one it had under its old name.</summary>
     private static List<string> StateDirs(RestoreOptions o) => o.OldStateDir is null ? new() { o.StateDir } : new() { o.StateDir, o.OldStateDir };
 
     private static bool IsIn(string dir, string file) =>
         file.StartsWith(dir.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    private static void Show(List<UserPlan> plans, List<string> allToolFiles, List<string> stateDirs)
+    private static void Show(List<UserPlan> plans, List<string> allToolFiles, List<string> stateDirs, bool everything)
     {
         foreach (var p in plans.Where(p => !p.IsEmpty))
         {
@@ -395,7 +563,8 @@ public static partial class Restore
             if (p.CleanedCollections.Count > 0) Console.WriteLine($"    Your collections, kept, with only the tool's games taken out: {string.Join(", ", p.CleanedCollections)}");
             if (p.Images.Count > 0) Console.WriteLine($"    Library images and icons to delete: {p.Images.Count}");
             if (p.Notes.Count > 0) Console.WriteLine($"    \"Steam Store\" notes to remove: {p.Notes.Count} (your own notes stay)");
-            if (p.KeptShortcuts > 0) Console.WriteLine($"    Not touched: {p.KeptShortcuts} non-Steam {(p.KeptShortcuts == 1 ? "game" : "games")} you added yourself or with another tool");
+            if (p.KeptShortcuts > 0) Console.WriteLine($"    Not touched: {p.KeptShortcuts} non-Steam {(p.KeptShortcuts == 1 ? "game" : "games")} " +
+                (everything ? "you added yourself or with another tool" : "of other launchers, or added by you or another tool"));
         }
         if (allToolFiles.Count > 0) Console.WriteLine("  This PC:");
         foreach (var stateDir in stateDirs)
@@ -413,7 +582,8 @@ public static partial class Restore
         }
         int games = plans.Sum(p => p.Games.Count), collections = plans.Sum(p => p.DeletedCollections.Count),
             images = plans.Sum(p => p.Images.Count), notes = plans.Sum(p => p.Notes.Count);
-        Ui.Ok($"To remove: {games} games, {collections} collections, {images} images, {notes} notes, {allToolFiles.Count} files of the tool.");
+        Ui.Ok($"To remove: {games} games, {collections} collections, {images} images, {notes} notes" +
+              (allToolFiles.Count > 0 ? $", {allToolFiles.Count} files of the tool." : "."));
     }
 
     private static void Report(List<UserPlan> plans)
@@ -447,11 +617,11 @@ public static partial class Restore
                     else zip.CreateEntryFromFile(f, "SteamLibraryHub/" + Entry(o.StateDir, f));
                 using var readme = new StreamWriter(zip.CreateEntry("How to undo.txt").Open(), new UTF8Encoding(false));
                 readme.Write($"""
-                    Steam Library Hub {AppInfo.Version}: backup made by the restore on {DateTime.Now:yyyy-MM-dd HH:mm}.
+                    Steam Library Hub {AppInfo.Version}: backup made by the {(o.Sources is null ? "restore" : $"removal of your {Describe(o.Sources)} games")} on {DateTime.Now:yyyy-MM-dd HH:mm}.
 
-                    This zip holds every file the restore changed or deleted, as it was just before.
+                    This zip holds every file it changed or deleted, as it was just before.
 
-                    To undo the restore:
+                    To undo it:
                     1. Close Steam.
                     2. Copy the "Steam" folder of this zip over your Steam folder, replacing the files there:
                        {steam.RootDir}
@@ -461,7 +631,7 @@ public static partial class Restore
                        folder of that name next to it.
                     4. Start Steam.
 
-                    Or run the sync again: it adds your games back to Steam, with their images, collections and notes.
+                    Or run the sync again{(o.Sources is null ? "" : " and pick the launcher")}: it adds your games back to Steam, with their images, collections and notes.
 
                     """.ReplaceLineEndings("\r\n"));
             }
