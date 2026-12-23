@@ -54,6 +54,15 @@ public sealed class SyncOptions
     public const string EaCollectionName = "EA";
     public const string GogCollectionName = "GOG";
     public const string EmulatorCollectionName = "Emulator";
+    /// <summary>The collection with a launcher's games; null for Epic, whose collection also has the Epic games other launchers run.</summary>
+    public static string? CollectionOf(GameSource s) => s switch
+    {
+        GameSource.Ubisoft => UbisoftCollectionName,
+        GameSource.EA => EaCollectionName,
+        GameSource.Gog => GogCollectionName,
+        GameSource.Emulator => EmulatorCollectionName,
+        _ => null,
+    };
 
     /// <summary>The folders with your ROMs, for emulator games (<see cref="GameSource.Emulator"/> in <see cref="Sources"/>).</summary>
     public IReadOnlyList<string> RomFolders { get; init; } = Array.Empty<string>();
@@ -555,7 +564,8 @@ public static class Sync
             collections.RenameGames(gridRenames.GroupBy(r => r.From).ToDictionary(r => r.Key, r => r.First().To)); // also in Favorites, Hidden and your own
             if (o.CollectionName is { } name)
             {
-                collections.SetOwnCollection(name, epicIds);
+                // No empty collection is created: Epic may not be picked, or its games were removed from the menu.
+                if (epicIds.Count > 0) collections.SetOwnCollection(name, epicIds); else collections.DeleteOwnCollection(name);
                 foreach (var (source, title) in new[] { (GameSource.Ubisoft, SyncOptions.UbisoftCollectionName), (GameSource.EA, SyncOptions.EaCollectionName),
                              (GameSource.Gog, SyncOptions.GogCollectionName),
                              (GameSource.Emulator, SyncOptions.EmulatorCollectionName) })

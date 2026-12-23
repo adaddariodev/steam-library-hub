@@ -57,6 +57,7 @@ to date.
 - [Keeping your library up to date](#keeping-your-library-up-to-date)
 - [Command line](#command-line)
 - [Updating the program](#updating-the-program)
+- [Removing one launcher's games](#removing-one-launchers-games)
 - [Removing everything](#removing-everything)
 - [Privacy and what the program changes](#privacy-and-what-the-program-changes)
 - [Known limits](#known-limits)
@@ -96,7 +97,8 @@ to date.
 - A **launcher check** that offers to install and open any launcher that's missing or signed out.
 - `--dry-run` previews every change. Steam's files are backed up before every change, and your own edits in Steam
   (hidden games, replaced artwork, your notes) are kept.
-- One command, or **R** in the menu, removes everything the program added and leaves Steam as it was.
+- Changed your mind about one store? The menu can take **only that launcher's games** out of Steam again.
+- **Undo everything** in the menu removes all the program added and leaves Steam as it was.
 
 ## Requirements
 
@@ -242,8 +244,25 @@ Updating Steam
 
 ## The sync menu
 
-When you start the sync by hand, it asks up to three questions. Your answers are saved, so next time you can just
-press Enter.
+When you start the program by hand, it first asks what you want to do:
+
+```text
+What do you want to do?
+-----------------------
+  1. Sync my games to Steam
+  2. Remove one launcher's games from Steam (for example only EA, or only Epic Games)
+  3. Undo everything: remove all this tool added, and restore Steam as it was
+  4. Exit
+
+  Choices 2 and 3 first show what would be removed, and ask before changing anything.
+  Type a number and press Enter. Just Enter syncs [1]:
+```
+
+- **1** (or just Enter) syncs, and asks the questions below.
+- **2** [removes one launcher's games](#removing-one-launchers-games).
+- **3** [removes everything](#removing-everything) the program added.
+
+The sync then asks up to three questions. Your answers are saved, so next time you can just press Enter.
 
 **1. Which games do you want in Steam?**
 
@@ -255,14 +274,13 @@ press Enter.
   5. All of them
 
   Type one or more numbers (for example 1 3) and press Enter.
-  Or type R to remove everything this tool added, and restore Steam as it was.
 ```
 
 - Type one or more numbers: `1 3`, `1,3` and `13` all mean Ubisoft Connect and Epic. The first time, the
   suggested answer is `5` (all of them).
 - A launcher you don't pick is **left as it is**: its games aren't added, and the ones an earlier sync added stay
   untouched.
-- **R** doesn't sync: it [removes everything](#removing-everything) the program added.
+- To take a launcher's games out of Steam, use [choice 2 of the first menu](#removing-one-launchers-games).
 
 **2. Games you own more than once**
 
@@ -453,6 +471,7 @@ Double-clicking the program is all most people need. From a terminal you can als
 ```text
 SteamLibraryHub.exe [sync] [options]    Add your games to Steam and update them (the default)
 SteamLibraryHub.exe list                Show the games found in each launcher, installed or owned
+SteamLibraryHub.exe remove <list>       Remove only these launchers' games, such as: remove ea
 SteamLibraryHub.exe restore [options]   Remove everything the program added (see "Removing everything")
 SteamLibraryHub.exe --help              Show every option
 ```
@@ -502,9 +521,29 @@ Up to version 0.10.0 the program was called `HeroicSteamSync.exe`. To switch:
 If several Steam accounts use the program on this PC, sync each of them (`--user <id>`) before deleting the old file.
 If you run the sync from Windows Task Scheduler, change the task to the new file.
 
+## Removing one launcher's games
+
+To take only your EA games, or only your Epic games, out of Steam, start the program and choose **2**. It lists the
+launchers that have games in Steam; type the number of one (or several):
+
+```text
+  1. Ubisoft Connect  24 games in Steam
+  2. EA app           12 games in Steam
+  3. Epic Games       180 games in Steam
+```
+
+It shows the games and asks before changing anything (Enter means no). Their collection, artwork and Steam Store
+notes go with them; every other game stays, and nothing is uninstalled from your PC. The next syncs **leave that
+launcher out**. To get its games back, run the sync and pick the launcher again.
+
+From a terminal: `.\SteamLibraryHub.exe remove ea` (also `epic`, `gog`, `ubisoft` or `emulators`, comma separated; add
+`--dry-run` to only look).
+
+Full details: [Removing one launcher's games](docs/user-guide.md#removing-one-launchers-games).
+
 ## Removing everything
 
-To take out of Steam everything the program ever added, type **R** at the first menu question, or run:
+To take out of Steam everything the program ever added, choose **3** in the first menu, or run:
 
 ```powershell
 .\SteamLibraryHub.exe restore --dry-run   # list what would be removed; change nothing
@@ -597,7 +636,8 @@ common problems:
 | `Several Steam users found` | Run with `--user <id>`, the folder name under `Steam\userdata` |
 | An Epic copy is added although you own the game on Steam | Add a [Steam Web API key](#the-sync-menu) so the program knows your whole Steam library |
 | An emulator game is missing | Put it in a folder named after its system (`snes`, `psx`, `gc`...) and check that its emulator is installed |
-| You want Steam back as it was | Type **R** in the menu, or run `SteamLibraryHub.exe restore` |
+| You don't want one launcher's games in Steam any more | Choose **2** in the first menu: [Removing one launcher's games](#removing-one-launchers-games) |
+| You want Steam back as it was | Choose **3** in the first menu, or run `SteamLibraryHub.exe restore` |
 
 Every known problem and its fix: [troubleshooting guide](docs/troubleshooting.md).
 

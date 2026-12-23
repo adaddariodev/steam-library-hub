@@ -5,6 +5,8 @@
 ```text
 SteamLibraryHub [sync] [options]    add your games to Steam / update them (default)
 SteamLibraryHub list   [options]    show the games of each launcher: [installed] or [ owned ]
+SteamLibraryHub remove <list>       remove only these launchers' games from Steam, and leave them out of the next syncs:
+                                    epic, gog, ubisoft, ea or emulators, comma separated
 SteamLibraryHub restore [options]   remove everything this tool added to Steam and this PC (Steam as it was)
 SteamLibraryHub play <link>         what the Steam shortcuts run: heroic:// (Epic: install if needed, then play;
                                     GOG: Heroic installs it if needed), uplay://, origin2:// or emulator://
@@ -49,16 +51,17 @@ SteamLibraryHub --help
 `list` also shows your emulator games, with their system (`[SNES]`, `[PS2]`...), once a ROM folder is saved.
 `--no-art` also skips the SteamGridDB lookup.
 
-| Restore option | Effect |
+| Remove and restore option | Effect |
 |---|---|
 | `--dry-run` | Shows what would be removed; changes nothing |
 | `--yes` | Don't ask before removing. Needed when nobody can answer (a script, redirected input); without it nothing is changed |
-| `--no-backup` | Don't keep the zip of everything changed or deleted (by default it goes to your Documents folder) |
+| `--no-backup` | Don't keep the zip of everything changed or deleted (by default it goes to your Documents folder, or for `remove` to `%LOCALAPPDATA%\SteamLibraryHub\backups`) |
 | `--no-restart-steam` | If Steam is open, stop instead of closing it cleanly and starting it again |
-| `--user <accountId>` | Restore only this Steam user. Default: every Steam user on this PC |
+| `--user <accountId>` | Change only this Steam user. Default: every Steam user on this PC |
 | `--steam-path <dir>` | Steam folder, as for the sync |
 
-The restore is also choice **R** of the sync menu. What it removes and keeps:
-[user guide](user-guide.md#removing-everything-steam-as-it-was). Exit codes: `0` done (or nothing to remove, or
+They are also choices **2** and **3** of the first menu. What they remove and keep:
+[one launcher's games](user-guide.md#removing-one-launchers-games),
+[everything](user-guide.md#removing-everything-steam-as-it-was). Without a list, `remove` asks which launchers. Exit codes: `0` done (or nothing to remove, or
 you answered no) · `1` not done (no `--yes` without a console, a file that couldn't be written or removed) ·
 `2` Steam is open and `--no-restart-steam` was given · `3` Steam didn't close within 60 seconds.

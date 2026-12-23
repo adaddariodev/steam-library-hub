@@ -95,8 +95,23 @@ Your own choices stay: a game you hid in Steam stays hidden, and an image you re
 
 ## The sync menu
 
-When you start the sync by hand (double-click or a terminal), it asks two questions first, then whether to add
-your [emulator games](#emulator-games):
+When you start the program by hand (double-click or a terminal), it first asks what you want to do. Enter alone syncs:
+
+```text
+What do you want to do?
+-----------------------
+  1. Sync my games to Steam
+  2. Remove one launcher's games from Steam (for example only EA, or only Epic Games)
+  3. Undo everything: remove all this tool added, and restore Steam as it was
+  4. Exit
+
+  Choices 2 and 3 first show what would be removed, and ask before changing anything.
+  Type a number and press Enter. Just Enter syncs [1]:
+```
+
+**2** [removes one launcher's games](#removing-one-launchers-games) and **3**
+[removes everything](#removing-everything-steam-as-it-was). The sync asks two questions, then whether to add your
+[emulator games](#emulator-games):
 
 ```text
 Which games do you want in Steam?
@@ -108,7 +123,6 @@ Which games do you want in Steam?
   5. All of them
 
   Type one or more numbers (for example 1 3) and press Enter.
-  Or type R to remove everything this tool added, and restore Steam as it was.
   Just Enter keeps your last choice [5]:
 
 Games you own more than once
@@ -128,8 +142,7 @@ Games you own more than once
   for it are not updated or removed.
 - **Epic games run by Ubisoft Connect or the EA app** (bought on Epic, such as SKULL AND BONES™) belong to choice 1
   or 2, because those launchers run them; see [below](#ubisoft-connect-and-ea-app).
-- **R instead of a number** doesn't sync: it removes everything the tool added and restores Steam as it was
-  ([details](#removing-everything-steam-as-it-was)). It's never remembered as your last answer.
+- **After removing every launcher's games** the answer in brackets is `none`: Enter adds no launcher back.
 
 ### 1. Only games you don't have on Steam
 
@@ -560,10 +573,35 @@ Other games not sold on Steam keep Steam's default icon. Turn it off with
 
 ---
 
+## Removing one launcher's games
+
+Choice **2** of the first menu takes the games of one launcher (or several) out of Steam and leaves everything else as
+it is. It lists only the launchers that have games in Steam, and Enter goes back. From a terminal:
+
+```powershell
+.\SteamLibraryHub.exe remove ea --dry-run     # shows what would be removed; changes nothing
+.\SteamLibraryHub.exe remove ea               # shows it, asks, then does it
+.\SteamLibraryHub.exe remove epic,emulators   # several: epic, gog, ubisoft, ea, emulators
+```
+
+- **What goes:** the launcher's games that this tool added, their images, icons and "Steam Store" notes, and the
+  tool's collection for them ("EA", for example). They are also taken out of your own collections, which stay.
+- **What stays:** the other launchers' games, the shortcuts you or other tools made, your notes, the launcher itself and
+  every installed game.
+- **Later syncs leave the launcher out**, also scheduled ones with `--no-menu`: it's no longer one of your saved
+  launchers. To get the games back, run the sync and pick the launcher again (or `--sources`).
+- **Games bought on Epic that Ubisoft Connect or the EA app runs** go with the launcher that runs them, as in the sync
+  menu. Removing Epic keeps them, and the preview says how many.
+- **A backup** of every file it changes goes to `%LOCALAPPDATA%\SteamLibraryHub\backups`, as a zip with a "How to
+  undo.txt" inside (`--no-backup` skips it). Every Steam account on this PC is changed (pick one with `--user`), and
+  Steam is closed and started again as for the sync.
+
+---
+
 ## Removing everything: Steam as it was
 
 The restore takes out of Steam, and off this PC, everything the tool ever added, for every launcher you synced. Start
-it by typing **R** at the first question of the menu, or from a terminal:
+it with choice **3** of the first menu (**R** works too), or from a terminal:
 
 ```powershell
 .\SteamLibraryHub.exe restore --dry-run   # shows what would be removed; changes nothing

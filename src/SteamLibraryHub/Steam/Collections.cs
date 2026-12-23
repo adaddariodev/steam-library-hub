@@ -172,6 +172,44 @@ public sealed class Collections
         return names;
     }
 
+    /// <summary>
+    /// When one launcher's games are removed: takes them out of the tool's own collections. Its normal collections named
+    /// in <paramref name="delete"/>, and those left without a game, are deleted together with the shelves that show them.
+    /// Returns the names of the deleted collections.
+    /// </summary>
+    public List<string> RemoveFromOwn(IReadOnlySet<uint> ids, IReadOnlySet<string> delete)
+    {
+        var names = new List<string>();
+        var deletedIds = new HashSet<string>(StringComparer.Ordinal);
+        const string Prefix = "user-collections.";
+        for (int i = 0; i < _all.Count; i++)
+        {
+            if ((string?)(_all[i] as JsonArray)?[0] is not { } key || !key.StartsWith($"{Prefix}{KeyTag}-", StringComparison.Ordinal) ||
+                ReadValue(i) is not { } value) continue;
+            var name = (string?)value["name"] ?? key;
+            bool dynamic = value["filterSpec"] is not null;
+            List<uint> added = ListOf(value["added"]), removed = ListOf(value["removed"]);
+            bool lists = added.Any(ids.Contains) || removed.Any(ids.Contains);
+            if (!dynamic && (delete.Contains(name) || (lists && added.All(ids.Contains))))
+            {
+                names.Add(name);
+                deletedIds.Add(key[Prefix.Length..]);
+                MarkDeleted(i, key);
+            }
+            else if (lists)
+            {
+                value["added"] = new JsonArray(added.Where(x => !ids.Contains(x)).Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
+                value["removed"] = new JsonArray(removed.Where(x => !ids.Contains(x)).Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
+                UpdateValue(i, value);
+            }
+        }
+        for (int i = 0; i < _all.Count; i++)
+            if ((string?)(_all[i] as JsonArray)?[0] is { } key && key.StartsWith("showcases.", StringComparison.Ordinal) &&
+                (string?)ReadValue(i)?["strCollectionId"] is { } shown && deletedIds.Contains(shown))
+                MarkDeleted(i, key);
+        return names;
+    }
+
     /// <summary>The games listed in the tool's own normal (not dynamic) collections.</summary>
     public HashSet<uint> OwnCollectionGames()
     {
