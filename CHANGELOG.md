@@ -7,6 +7,8 @@ All notable changes to Steam Library Hub are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
 ### Added
 - **Remove one launcher's games.** Choose 2 in the new start menu, or run `SteamLibraryHub.exe remove ea`, to take only
   the EA, Epic, GOG, Ubisoft Connect or emulator games out of Steam, with their collection, artwork and notes. It
